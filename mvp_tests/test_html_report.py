@@ -144,6 +144,16 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(html.count("bounded diagnostic"), MAX_DIAGNOSTICS)
         self.assertLess(len(html), 50_000)
 
+    def test_imported_snapshot_shares_budget_across_branches(self):
+        child = {"type": "list", "items": [{"type": "int", "value": 1}] * 128}
+        for data in ({"type": "list", "items": [child] * 4},
+                     {"type": "str", "value": ">" * 100_000}):
+            with self.subTest(kind=data["type"]):
+                output = {"snapshot": data}
+                html = render_report(compare("checks:replay", runs(output, output)))
+                self.assertIn("Captured value exceeds the preview budget", html)
+                self.assertNotIn("View captured value", html)
+
     def test_untrusted_content_is_text_and_never_an_attribute(self):
         markup = '</pre><script>window.reportProbe = true</script><img src=x onerror="reportProbe()">'
         output = {"snapshot": snapshot({markup: markup + "&"})}

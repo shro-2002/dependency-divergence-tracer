@@ -3,6 +3,8 @@
 import json
 from html import escape
 
+from .values import MAX_DEPTH, MAX_NODES, MAX_TEXT
+
 MAX_REPORT_BYTES = 16 * 1024 * 1024
 MAX_DIAGNOSTICS = 50
 MAX_VALUE_CHARS = 16_384
@@ -121,30 +123,65 @@ def location(site):
            f"{field('Function', code(site.get('function')))}</dl>"
 
 
-def snapshot_data(value, depth=0):
-    """Project the documented snapshot fields, including nested typed items."""
-    if depth > 8 or not isinstance(value, dict):
-        return None
-    kind = value.get("type")
-    result = {"type": kind} if isinstance(kind, str) else {}
-    if kind in ("bool", "int", "float", "str"):
-        scalar = value.get("value")
-        if isinstance(scalar, (bool, int, float, str)):
-            result["value"] = scalar
-    elif kind in ("ndarray", "numpy_scalar"):
-        if isinstance(value.get("dtype"), str):
-            result["dtype"] = value["dtype"]
-        for key in ("shape", "data"):
-            if isinstance(value.get(key), list):
-                result[key] = [item for item in value[key][:256] if isinstance(item, (int, float))]
-    elif kind in ("tuple", "list") and isinstance(value.get("items"), list):
-        result["items"] = [snapshot_data(item, depth + 1) for item in value["items"][:256]]
-    elif kind == "dict":
-        result["items"] = {
-            key: snapshot_data(value["items"][key], depth + 1)
-            for key in sorted(mapping(value.get("items")))[:256]
-        }
-    return result
+class PreviewLimit(ValueError):
+    """An imported snapshot exceeds the recorder's preview budget."""
+
+
+def snapshot_data(value):
+    """Project documented fields within a shared node and text budget."""
+    nodes = MAX_NODES
+    text = MAX_TEXT
+
+    def bounded_text(value):
+        nonlocal text
+        text -= len(value)
+        if text < 0:
+            raise PreviewLimit
+        return value
+
+    def visit(value, depth):
+        nonlocal nodes
+        nodes -= 1
+        if nodes < 0 or depth > MAX_DEPTH:
+            raise PreviewLimit
+        if not isinstance(value, dict):
+            return None
+        kind = value.get("type")
+        if kind not in ("none", "bool", "int", "float", "str", "ndarray", "numpy_scalar", "tuple", "list", "dict"):
+            return None
+        result = {"type": kind}
+        if kind in ("bool", "int", "float", "str"):
+            scalar = value.get("value")
+            if isinstance(scalar, str):
+                result["value"] = bounded_text(scalar)
+            elif isinstance(scalar, int) and scalar.bit_length() > 256:
+                raise PreviewLimit
+            elif isinstance(scalar, (bool, int, float)):
+                result["value"] = scalar
+        elif kind in ("ndarray", "numpy_scalar"):
+            if isinstance(value.get("dtype"), str):
+                if len(value["dtype"]) > MAX_TEXT:
+                    raise PreviewLimit
+                result["dtype"] = value["dtype"]
+            for key, limit in (("shape", MAX_DEPTH), ("data", nodes)):
+                items = value.get(key)
+                if isinstance(items, list):
+                    if len(items) > limit:
+                        raise PreviewLimit
+                    if any(isinstance(item, int) and item.bit_length() > 64 for item in items):
+                        raise PreviewLimit
+                    result[key] = [item for item in items if isinstance(item, (int, float))]
+            nodes -= len(result.get("data", ()))
+        elif kind in ("tuple", "list") and isinstance(value.get("items"), list):
+            result["items"] = [visit(item, depth + 1) for item in value["items"]]
+        elif kind == "dict":
+            items = mapping(value.get("items"))
+            if len(items) > nodes:
+                raise PreviewLimit
+            result["items"] = {bounded_text(key): visit(items[key], depth + 1) for key in sorted(items)}
+        return result
+
+    return visit(value, 0)
 
 
 def payload(value):
@@ -153,7 +190,10 @@ def payload(value):
         return f"<p>Exception type {code(value['exception'])}</p>"
     if isinstance(value.get("unsupported"), str):
         return f"<p>Unsupported value. {safe(value['unsupported'])}</p>"
-    snapshot = snapshot_data(value.get("snapshot"))
+    try:
+        snapshot = snapshot_data(value.get("snapshot"))
+    except PreviewLimit:
+        return "<p>Captured value exceeds the preview budget. See the source JSON.</p>"
     if not snapshot or "type" not in snapshot:
         return '<p class="meta">No captured value available.</p>'
     metadata = field("Type", code(snapshot["type"]))
