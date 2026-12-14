@@ -13,3 +13,9 @@ Observation sites can be far from the cause of an upgrade-induced change. The co
 ## Preserved spike
 
 The original runner and oracle remain in commits `310a2ad`, `02d1b14` and `214cc16`. The runner creates two pinned NumPy environments and compares exits positionally for the six predeclared inputs. Its fixture scope, limitations and original evidence are recorded in [the oracle](CASES.md) and [spike results](RESULTS.md).
+
+## Milestone 3 HTML rendering
+
+`report` reads a saved schema v1 JSON file and passes it to a standard-library renderer. The recorded status, output comparison, exit difference and parity drive the presentation. The renderer selects documented fields and displays bounded previews. The source JSON remains the full record. The separate command gives conversion its own exit status and leaves the comparison command and worker protocol intact.
+
+The document uses semantic HTML, native disclosure controls and inline CSS. Captured data is escaped into text only. The static content security policy blocks scripts and external resources. The CLI writes through a temporary sibling file, using the same atomic replacement as JSON output. [CLI guide](README.md#open-a-comparison-in-a-browser)

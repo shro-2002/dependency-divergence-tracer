@@ -43,6 +43,18 @@ Each snapshot is limited to 256 nodes, nesting depth 8, 1,024 total string chara
 
 The collector observes synchronous Python exits during the callable and excludes imports performed while loading the entry point, installed dependency directories, and symlinks that resolve outside the application. Use single-threaded workloads. Native internals, yields, asynchronous behavior, subprocess activity and changes that cancel before a Python exit are outside coverage. Repeated calls at the same sites can remain indistinguishable. [Architecture](ARCHITECTURE.md)
 
+## Open a comparison in a browser
+
+```sh
+.venv-tracer/bin/divergence-tracer report --json report.json --html report.html
+```
+
+Open `report.html` directly in your browser. The command converts a saved schema v1 report without running the workload or changing the source JSON. It returns 0 when it writes HTML, including for a saved failed or incomplete comparison, and 2 for invalid input or a write failure. For CI gating, continue to use the exit code from `compare`.
+
+The offline page shows the comparison status, workload output, application exit observations, monitoring parity, execution failures and capture diagnostics. Expand captured values and exit context for technical details. Python versions appear when available in the report. Dependency inventories are outside schema v1. An incomplete comparison can contain a matching workload output or an observed difference.
+
+The renderer accepts up to 16 MiB of JSON and shortens long values and diagnostic lists for display. Use the original JSON for the complete record. **Review both files before sharing.** They may contain sensitive captured values or diagnostic paths. HTML escaping prevents captured content from being interpreted as markup. It does not redact the data.
+
 ## Reproduce the tests
 
 ```sh
