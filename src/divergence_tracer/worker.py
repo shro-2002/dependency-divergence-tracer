@@ -12,7 +12,7 @@ from .values import canonical, exception_type, observed
 
 def failure(stage, error, scope):
     location = None
-    traceback = error.__traceback__
+    traceback = BaseException.__traceback__.__get__(error)
     while traceback is not None:
         code = traceback.tb_frame.f_code
         path = scope.source(code.co_filename)
@@ -31,7 +31,9 @@ def run(root, entry, traced, max_events):
         if not callable(workload):
             return {"error": {"stage": "load workload", "message": "entry point must be callable"}}
     except BaseException as error:
-        return {"error": failure("load workload", error, scope)}
+        diagnostic = failure("load workload", error, scope)
+        diagnostic["hint"] = "check --workload and the environment's installed dependencies"
+        return {"error": diagnostic}
 
     def invoke():
         try:

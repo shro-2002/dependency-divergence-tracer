@@ -52,6 +52,22 @@ def run_worker(python, root, entry, mode, timeout, max_events, destination):
         return error("read worker result", "missing or invalid worker result; check the workload for early termination")
 
 
+def printable(text):
+    return "".join(character if character.isprintable() else ascii(character)[1:-1] for character in text)
+
+
+def exit_summary(event):
+    payload = event["payload"]
+    if "exception" in payload:
+        return f"raised {payload['exception']}"
+    if "unsupported" in payload:
+        return "unsupported payload"
+    value = payload["snapshot"]
+    if "dtype" in value:
+        return f"returned {value['type']} dtype={value['dtype']} shape={tuple(value['shape'])}"
+    return f"returned {value['type']}"
+
+
 def location(event):
     if event is None:
         return "no exit at this position"
@@ -72,15 +88,15 @@ def describe(report):
             event = difference[side]
             site = location(event)
             if event is not None:
-                outcome = event["payload"].get("exception") or event["kind"]
-                site += f" [{outcome}]"
-            print(f"  {side}  {site}")
+                site += f" [{exit_summary(event)}]"
+            print(printable(f"  {side}  {site}"))
     issues = report["diagnostics"]
     for issue in issues[:10]:
         target = " ".join(part for part in (issue["environment"], issue.get("mode")) if part)
         detail = issue.get("message") or issue.get("exception") or issue.get("unsupported")
         site = f" at {location(issue['location'])}" if issue.get("location") else ""
-        print(f"  {target} / {issue['stage']}{site} / {detail}")
+        hint = f". {issue['hint']}" if "hint" in issue else ""
+        print(printable(f"  {target} / {issue['stage']}{site} / {detail}{hint}"))
     if len(issues) > 10:
         print(f"  {len(issues) - 10} more diagnostics. Use --json for the full report.")
 
@@ -134,7 +150,7 @@ def main(argv=None):
         try:
             write_report(args.json, report)
         except OSError as exc:
-            print(f"Could not write report to {args.json}: {exc.strerror}", file=sys.stderr)
+            print(printable(f"Could not write report to {args.json}: {exc.strerror}"), file=sys.stderr)
             return EXIT_CODES["failed"]
     return EXIT_CODES[report["status"]]
 

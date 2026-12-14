@@ -100,8 +100,8 @@ def observed(value):
 
 def exception_type(exception):
     cls = type(exception)
-    module = type.__getattribute__(cls, "__module__")
-    name = type.__getattribute__(cls, "__qualname__")
+    module = type.__dict__["__module__"].__get__(cls)
+    name = type.__dict__["__qualname__"].__get__(cls)
     if type(module) is not str or len(module) + len(name) > 240:
         return {"unsupported": "exception type has invalid or oversized metadata"}
     return {"exception": f"{module}.{name}"}

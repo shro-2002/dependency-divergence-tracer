@@ -68,10 +68,10 @@ def compare(entry, runs):
     old, new = runs["before"], runs["after"]
     if all("snapshot" in run["plain"]["output"] for run in (old, new)):
         report["output_changed"] = not same(old["plain"]["output"], new["plain"]["output"])
-    if all(report["environments"][label]["parity"] is not False for label in runs):
-        report["first_exit_difference"] = first_exit_difference(
-            old["traced"]["trace"]["events"], new["traced"]["trace"]["events"]
-        )
+    traces = [run["traced"]["trace"] for run in (old, new)]
+    parity_failed = any(environment["parity"] is False for environment in report["environments"].values())
+    if not parity_failed and not any(trace["issues"] for trace in traces):
+        report["first_exit_difference"] = first_exit_difference(traces[0]["events"], traces[1]["events"])
     if not diagnostics:
         changed = report["output_changed"] or report["first_exit_difference"] is not None
         report["status"] = "changed" if changed else "unchanged"
