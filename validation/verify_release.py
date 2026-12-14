@@ -53,11 +53,16 @@ def verify_migrations(directory):
         for environment in report["environments"].values():
             assert environment["runs"]["plain"]["output"]["snapshot"] == expected, case
 
-    failure = read(directory / "geopandas-reported_hex_with_missing.json")
+    verify_geopandas_failure(read(directory / "geopandas-reported_hex_with_missing.json"))
+
+
+def verify_geopandas_failure(failure):
     assert failure["status"] == "failed" and failure["output_changed"] is None
     assert failure["first_exit_difference"] is None
-    before = failure["environments"]["before"]["runs"]["plain"]
-    assert "GeoSeries" in before["output"]["unsupported"]
+    before = failure["environments"]["before"]["runs"]
+    for mode in ("plain", "traced"):
+        assert "error" not in before[mode], f"Unexpected {mode} error in the baseline GeoPandas worker"
+        assert "GeoSeries" in before[mode]["output"]["unsupported"]
     error = failure["environments"]["after"]["runs"]["plain"]["error"]
     assert error["stage"] == "execute workload" and error["exception"] == "builtins.TypeError"
     assert error["location"] == {"file": "geopandas/array.py", "line": 222, "function": "from_wkb"}
