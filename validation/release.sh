@@ -27,14 +27,14 @@ uv --version
 uv --no-config build --python "$python_version" --wheel --out-dir "$reports/wheel"
 wheels=("$reports"/wheel/*.whl)
 [[ ${#wheels[@]} == 1 ]]
-export C1_WHEEL=${wheels[0]}
+wheel=${wheels[0]}
 uv --no-config venv --python "$python_version" "$scratch/tool"
 tool_python=$scratch/tool/bin/python
-uv --no-config pip install --python "$tool_python" --no-deps "$C1_WHEEL"
+uv --no-config pip install --python "$tool_python" --no-deps "$wheel"
 "$tool_python" -c 'from importlib.metadata import version; print("Installed", version("dependency-divergence-tracer"))'
 
-C1_ARTIFACT_DIR="$reports/numpy" ./run-mvp-tests.sh
-./validation/replay.sh "$reports/migrations"
+C1_ARTIFACT_DIR="$reports/numpy" ./run-mvp-tests.sh --wheel "$wheel"
+./validation/replay.sh "$reports/migrations" --wheel "$wheel"
 "$tool_python" validation/verify_release.py "$reports" "$scratch/tool/bin/divergence-tracer"
 
 uv --no-config pip install --python "$tool_python" --only-binary :all: numpy==2.0.2
