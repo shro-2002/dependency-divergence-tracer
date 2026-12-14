@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ $# != 1 ]]; then
-    echo "Usage: $0 REPORT_DIRECTORY" >&2
+wheel=
+if [[ $# == 3 && $2 == --wheel && -n $3 ]]; then
+    case $3 in
+        /*) wheel=$3 ;;
+        *) wheel=$PWD/$3 ;;
+    esac
+elif [[ $# != 1 ]]; then
+    echo "Usage: $0 REPORT_DIRECTORY [--wheel WHEEL]" >&2
     exit 2
 fi
 mkdir -p "$1"
@@ -18,9 +24,13 @@ export PROJ_NETWORK=OFF
 git rev-parse HEAD
 uv --version
 uv --no-config venv --python "$python_version" "$scratch/tool"
-uv --no-config build --python "$python_version" --wheel --out-dir "$scratch/dist"
+if [ -z "$wheel" ]; then
+    uv --no-config build --python "$python_version" --wheel --out-dir "$scratch/dist"
+    set -- "$scratch"/dist/*.whl
+    wheel=$1
+fi
 tool_python=$scratch/tool/bin/python
-uv --no-config pip install --python "$tool_python" --no-deps "$scratch"/dist/*.whl
+uv --no-config pip install --python "$tool_python" --no-deps "$wheel"
 
 for family in pandas geopandas; do
     for side in before after; do

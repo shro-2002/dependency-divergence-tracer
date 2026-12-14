@@ -1,5 +1,16 @@
 #!/bin/sh
 set -eu
+wheel=
+if [ "$#" -ne 0 ]; then
+    if [ "$#" -ne 2 ] || [ "$1" != --wheel ] || [ -z "$2" ]; then
+        echo "Usage: $0 [--wheel WHEEL]" >&2
+        exit 2
+    fi
+    case $2 in
+        /*) wheel=$2 ;;
+        *) wheel=$PWD/$2 ;;
+    esac
+fi
 cd "$(dirname "$0")"
 python_version=$(cat .python-version)
 scratch=$(mktemp -d)
@@ -18,8 +29,12 @@ export PYTHONNOUSERSITE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMU
 uv --no-config venv --python "$python_version" "$scratch/tool"
 uv --no-config venv --python "$python_version" "$scratch/before"
 uv --no-config venv --python "$python_version" "$scratch/after"
-uv --no-config build --python "$python_version" --wheel --out-dir "$scratch/dist"
-uv --no-config pip install --python "$scratch/tool/bin/python" --no-deps "$scratch"/dist/*.whl
+if [ -z "$wheel" ]; then
+    uv --no-config build --python "$python_version" --wheel --out-dir "$scratch/dist"
+    set -- "$scratch"/dist/*.whl
+    wheel=$1
+fi
+uv --no-config pip install --python "$scratch/tool/bin/python" --no-deps "$wheel"
 uv --no-config pip install --python "$scratch/before/bin/python" --only-binary :all: numpy==1.26.4
 uv --no-config pip install --python "$scratch/after/bin/python" --only-binary :all: numpy==2.0.2
 

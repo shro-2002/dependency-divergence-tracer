@@ -1,16 +1,19 @@
 """Record Python returns and unwinds under a resolved application directory."""
 
+import json
 import sys
 import sysconfig
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 
-from .values import canonical, exception_type, observed
+from .values import exception_type, observed
 
 MAX_TRACE_BYTES = 2 * 1024 * 1024
 MAX_LOCATION_TEXT = 1024
 TOOL_ID = 3
+# Key order cannot affect byte length. Worker serialization still uses canonical order.
+_EVENT_SIZE_ENCODER = json.JSONEncoder(allow_nan=False, separators=(",", ":"))
 
 
 class Scope:
@@ -75,7 +78,7 @@ def capture(scope, max_events):
                 "definition_line": code.co_firstlineno, "caller": caller_site, "kind": kind,
                 "payload": exception_type(value) if kind == "raise" else observed(value),
             }
-            remaining_bytes -= len(canonical(event))
+            remaining_bytes -= len(_EVENT_SIZE_ENCODER.encode(event))
             if remaining_bytes < 0:
                 stop("trace byte limit reached")
                 return

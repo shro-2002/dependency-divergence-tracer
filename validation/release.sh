@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ $# != 1 ]]; then
+    echo "Usage: $0 NEW_ARTIFACT_DIRECTORY" >&2
+    exit 2
+fi
+mkdir -p -- "$(dirname -- "$1")"
+if ! mkdir -- "$1"; then
+    echo "Cannot reserve a new artifact directory: $1" >&2
+    exit 2
+fi
+reports=$(cd "$1" && pwd)
+cd "$(dirname "$0")/.."
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+python_version=$(cat .python-version)
+
+unset PYTHONPATH PYTHONHOME PYTHONOPTIMIZE NPY_PROMOTION_STATE
+export PYTHONNOUSERSITE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 PROJ_NETWORK=OFF
+export C1_SOURCE_REVISION
+C1_SOURCE_REVISION=$(git rev-parse HEAD)
+git status --porcelain --untracked-files=normal
+printf 'Revision %s\n' "$C1_SOURCE_REVISION"
+uv --version
+uv --no-config build --python "$python_version" --wheel --out-dir "$reports/wheel"
+wheels=("$reports"/wheel/*.whl)
+[[ ${#wheels[@]} == 1 ]]
+wheel=${wheels[0]}
+uv --no-config venv --python "$python_version" "$scratch/tool"
+tool_python=$scratch/tool/bin/python
+uv --no-config pip install --python "$tool_python" --no-deps "$wheel"
+"$tool_python" -c 'from importlib.metadata import version; print("Installed", version("dependency-divergence-tracer"))'
+
+C1_ARTIFACT_DIR="$reports/numpy" ./run-mvp-tests.sh --wheel "$wheel"
+./validation/replay.sh "$reports/migrations" --wheel "$wheel"
+"$tool_python" validation/verify_release.py "$reports" "$scratch/tool/bin/divergence-tracer"
+
+uv --no-config pip install --python "$tool_python" --only-binary :all: numpy==2.0.2
+OPENBLAS_NUM_THREADS=1 "$tool_python" validation/benchmark/measure.py > "$scratch/benchmark.json"
+mv "$scratch/benchmark.json" "$reports/benchmark.json"
+"$tool_python" validation/benchmark/evaluate.py "$reports/benchmark.json" | tee "$reports/performance-envelope.json"
