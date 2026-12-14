@@ -8,12 +8,17 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 unset PYTHONPATH PYTHONHOME NPY_PROMOTION_STATE
+if [ -n "${C1_ARTIFACT_DIR:-}" ]; then
+    mkdir -p "$C1_ARTIFACT_DIR"
+    C1_ARTIFACT_DIR=$(cd "$C1_ARTIFACT_DIR" && pwd)
+    export C1_ARTIFACT_DIR
+fi
 export PYTHONNOUSERSITE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
 
 uv --no-config venv --python "$python_version" "$scratch/tool"
 uv --no-config venv --python "$python_version" "$scratch/before"
 uv --no-config venv --python "$python_version" "$scratch/after"
-uv --no-config build --wheel --out-dir "$scratch/dist"
+uv --no-config build --python "$python_version" --wheel --out-dir "$scratch/dist"
 uv --no-config pip install --python "$scratch/tool/bin/python" --no-deps "$scratch"/dist/*.whl
 uv --no-config pip install --python "$scratch/before/bin/python" --only-binary :all: numpy==1.26.4
 uv --no-config pip install --python "$scratch/after/bin/python" --only-binary :all: numpy==2.0.2

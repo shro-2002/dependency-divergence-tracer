@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,17 @@ ROOT = Path(__file__).resolve().parents[1]
 CLI = os.getenv("C1_CLI")
 BEFORE = os.getenv("C1_BEFORE")
 AFTER = os.getenv("C1_AFTER")
+ARTIFACT_DIR = os.getenv("C1_ARTIFACT_DIR")
+
+
+def retain_report(destination, name, process):
+    if ARTIFACT_DIR:
+        output = Path(ARTIFACT_DIR)
+        if destination.is_file():
+            shutil.copyfile(destination, output / f"{name}.json")
+        (output / f"{name}.log").write_text(
+            f"Exit code: {process.returncode}\n{process.stdout}{process.stderr}", encoding="utf-8"
+        )
 
 
 def run_cli(root, entry, destination, before=sys.executable, after=sys.executable, options=()):
@@ -93,6 +105,7 @@ class CliTests(unittest.TestCase):
 
     def test_unsupported_value_and_missing_exits(self):
         process, report = self.workload("def helper(): return object()\ndef run():\n    helper()\n    return 1\n")
+        retain_report(self.destination, "incomplete", process)
         self.assertEqual(process.returncode, 3)
         self.assertEqual(report["status"], "incomplete")
         self.assertTrue(all(item["stage"] == "capture exit" for item in report["diagnostics"]))
@@ -258,8 +271,10 @@ class SpikeCliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as scratch:
             for case, (old, new, file, function, kind) in cases.items():
                 with self.subTest(case=case):
+                    destination = Path(scratch, f"{case}.json")
                     process, report = run_cli(ROOT, f"mvp_tests.fixture_workloads:{case}",
-                                              Path(scratch, f"{case}.json"), BEFORE, AFTER)
+                                              destination, BEFORE, AFTER)
+                    retain_report(destination, case, process)
                     positive = file is not None
                     self.assertEqual(process.returncode, int(positive), process)
                     self.assertEqual(report["diagnostics"], [])

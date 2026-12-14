@@ -1,0 +1,41 @@
+name: Linux wheel validation
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version-file: .python-version
+      - name: Verify installed wheel and record reports
+        shell: bash
+        env:
+          C1_ARTIFACT_DIR: ${{ runner.temp }}/wheel-verification
+        run: |
+          mkdir -p "$C1_ARTIFACT_DIR"
+          {
+            python --version
+            python -m pip install --only-binary :all: uv==0.11.21
+            uv --version
+            ./run-mvp-tests.sh
+          } 2>&1 | tee "$C1_ARTIFACT_DIR/verification.log"
+      - name: Retain reports and verification log
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: linux-wheel-verification
+          path: ${{ runner.temp }}/wheel-verification/
+          if-no-files-found: error
+          retention-days: 14
