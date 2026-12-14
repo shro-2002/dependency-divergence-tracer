@@ -146,7 +146,9 @@ class RenderTests(unittest.TestCase):
 
     def test_imported_snapshot_shares_budget_across_branches(self):
         child = {"type": "list", "items": [{"type": "int", "value": 1}] * 128}
+        array = {"type": "ndarray", "dtype": ">" * 128, "shape": [1], "data": [1]}
         for data in ({"type": "list", "items": [child] * 4},
+                     {"type": "list", "items": [array] * 8},
                      {"type": "str", "value": ">" * 100_000}):
             with self.subTest(kind=data["type"]):
                 output = {"snapshot": data}
