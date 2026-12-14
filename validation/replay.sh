@@ -70,6 +70,8 @@ for names in '1 inferred_dtype missing_after_cast shallow_copy_mutation' \
         run_case pandas "$product/validation/pandas" "workloads:$name" "$expected"
     done
 done
-run_case geopandas "$checkout" c1_validation_workload:wkb_with_missing 2
+run_case geopandas "$checkout" c1_validation_workload:wkb_with_missing 3
 run_case geopandas "$checkout" c1_validation_workload:wkb_without_missing 3
+run_case geopandas "$checkout" c1_validation_workload:reported_hex_with_missing 2
+run_case geopandas "$checkout" c1_validation_workload:reported_hex_control 3
 exit "$failed"
