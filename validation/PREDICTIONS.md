@@ -24,3 +24,9 @@ Use GeoPandas 1.1.2 at commit `81214bf9f3eaba9f5fdcfd141ae8d16fa17fd860` (BSD 3-
 
 - Expect the regression method to return normally on 2.3.3 and raise `builtins.TypeError` on 3.0.0 when `geopandas.array.from_wkb` passes missing data to Shapely. The CLI should identify the scoped GeoPandas failure site and report exit 2. Cross-version output and exit comparison will be unavailable for that run.
 - Expect successful test assertions and matching `None` workload output (and parity) in the no-missing control. GeoPandas geometry objects and pandas intermediates can make the full trace incomplete (exit 3); observable internal differences may still be reported. The upstream assertion is the control for public behavior.
+
+## GeoPandas follow-up prediction
+
+The first completed replay, built from `8321baa`, omitted PyArrow. The upstream missing-WKB assertion passed on both pandas versions. Both CLI reports were incomplete with matching outputs and an identical early trace-sequence difference. The public report used PyArrow 23.0.0, so pin that backend in both GeoPandas environments for the follow-up. Keep the seven pandas fixture environments and their predictions as specified above. Keep the same consumer commit and WKB regression test, using only the relevant hunk of the upstream test-file diff. [Reported dependency versions](https://github.com/geopandas/geopandas/issues/3713)
+
+Expect inferred WKB strings to remain object-backed under pandas 2.3.3, and pandas 3.0.0 to use the Arrow-backed string array. Expect the missing-WKB regression test to pass before and raise a TypeError after at the GeoPandas/Shapely boundary. The no-missing control should pass its upstream assertion on both sides and may still have incomplete trace capture.
