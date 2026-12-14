@@ -14,12 +14,23 @@ from .comparison import compare
 from .recording import MAX_TRACE_BYTES
 from .values import MAX_PAYLOAD, canonical
 
-WORKER_BOOTSTRAP = (
-    "import sys; sys.path.insert(0, sys.argv.pop(1)); "
-    "from divergence_tracer.worker import main; main()"
+# Load just the tracer package. Adding the tool's entire site-packages directory
+# would leak unrelated packages into the dependency environment being compared.
+WORKER_BOOTSTRAP = """\
+import importlib.util
+import sys
+
+spec = importlib.util.spec_from_file_location(
+    "divergence_tracer", sys.argv.pop(1), submodule_search_locations=[]
 )
+package = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = package
+spec.loader.exec_module(package)
+from divergence_tracer.worker import main
+main()
+"""
 EXIT_CODES = {"unchanged": 0, "changed": 1, "failed": 2, "incomplete": 3}
-PACKAGE_PARENT = str(Path(__file__).resolve().parent.parent)
+PACKAGE_INIT = str(Path(__file__).resolve().with_name("__init__.py"))
 WORKER_RESULT_LIMIT = MAX_TRACE_BYTES + MAX_PAYLOAD + 65_536
 
 
@@ -28,7 +39,7 @@ def run_worker(python, root, entry, mode, timeout, max_events, destination):
         return {"error": {"stage": stage, "message": message}}
 
     # Preserve the venv path even if its Python is a symlink to the base interpreter.
-    command = [os.path.abspath(python), "-I", "-B", "-c", WORKER_BOOTSTRAP, PACKAGE_PARENT,
+    command = [os.path.abspath(python), "-I", "-B", "-c", WORKER_BOOTSTRAP, PACKAGE_INIT,
                str(root), entry, mode, str(max_events), str(destination)]
     try:
         process = subprocess.run(command, cwd=root, timeout=timeout, stdin=subprocess.DEVNULL,

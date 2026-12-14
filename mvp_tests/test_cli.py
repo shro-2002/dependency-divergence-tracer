@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from textwrap import dedent
 
+import divergence_tracer
 from divergence_tracer.comparison import compare, first_exit_difference
 from divergence_tracer.values import snapshot, UnsupportedValue
 
@@ -219,6 +220,16 @@ class SpikeCliTests(unittest.TestCase):
         self.assertEqual(difference["kind"], "sequence")
         self.assertEqual(difference["before"]["function"], "old_path")
         self.assertEqual(difference["after"]["function"], "new_path")
+
+    def test_tool_library_directory_is_absent_from_worker_import_paths(self):
+        tool_parent = str(Path(divergence_tracer.__file__).resolve().parent.parent)
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            (root / "workload.py").write_text(f"import sys\ndef run(): return {tool_parent!r} in sys.path\n")
+            process, report = run_cli(root, "workload:run", root / "report.json", BEFORE, AFTER)
+        self.assertEqual(process.returncode, 0, process)
+        for environment in report["environments"].values():
+            self.assertEqual(environment["runs"]["plain"]["output"], {"snapshot": snapshot(False)})
 
     def test_all_six_cases_match_original_oracle(self):
         order = "<" if sys.byteorder == "little" else ">"
