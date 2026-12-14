@@ -19,3 +19,7 @@ Build a self-contained HTML view for saved comparison reports. Preserve schema v
 ## Milestone 4
 
 Prepare a separately versioned candidate for bounded offline verification. Close the HTML review, exercise pinned NumPy, pandas and GeoPandas workloads from an installed wheel, and retain report and paired benchmark artifacts on macOS and hosted Linux. Preserve the rc1 and HTML commits and keep publication, final tagging and visibility changes outside this milestone. [Performance acceptance](validation/PERFORMANCE.md)
+
+## Milestone 5
+
+Integrate the reviewed candidate with the accepted HTML history intact. Demonstrate a trusted consumer dependency upgrade and unchanged control in GitHub Actions. Document report interpretation, support, costs and CI adoption. Prepare and validate a private proposed 0.1.1 wheel with reproducible build instructions and checksums.

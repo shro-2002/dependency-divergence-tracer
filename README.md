@@ -2,14 +2,32 @@
 
 Compare a deterministic Python workload before and after a dependency upgrade. The tracer checks the workload's returned value and reports the first observed difference among comparable application exits, or where the exit sequences stop lining up. A reported location identifies an observation in application code. Establishing the root cause requires separate investigation.
 
-## Install and run
+## Quickstart
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run this in a checkout of the product repository. The build uses a pinned setuptools version and has no runtime dependencies. CPython 3.12 is required for the CLI and both workload environments. The replay script pins 3.12.13.
+From a checkout, install [uv](https://docs.astral.sh/uv/getting-started/installation/) and create three CPython 3.12.13 environments. The first hosts the tracer and the other two host the same example application with different NumPy pins.
 
 ```sh
 uv venv --python 3.12.13 .venv-tracer
 uv pip install --python .venv-tracer/bin/python .
+uv venv --python 3.12.13 .venv-before
+uv pip install --python .venv-before/bin/python 'numpy==1.26.4'
+uv venv --python 3.12.13 .venv-after
+uv pip install --python .venv-after/bin/python 'numpy==2.0.2'
+
+demo=$(mktemp -d)
+cp -r consumer fixtures.py examples/dependency-upgrade/checks.py "$demo/"
+status=0
+.venv-tracer/bin/divergence-tracer compare \
+  --before .venv-before/bin/python --after .venv-after/bin/python \
+  --app-root "$demo" --workload checks:meter_reading --json "$demo/comparison.json" || status=$?
+printf 'Comparison exit: %s\n' "$status"
+.venv-tracer/bin/divergence-tracer report --json "$demo/comparison.json" --html "$demo/comparison.html"
+printf 'Open %s/comparison.html in a browser\n' "$demo"
 ```
+
+Expect exit `1` and a changed NumPy scalar at `consumer/calibration.py:7`. The [GitHub Actions example](examples/dependency-upgrade/README.md) runs both ordinary test suites before comparing and shows the actual hosted upgrade and unchanged control with offline report screenshots. For a wheel installation, see the [release notes](RELEASE_NOTES.md#install-or-rebuild-the-wheel).
+
+## Run on your application
 
 Install the baseline and upgraded dependencies using your application's normal environment manager. Pass paths to their Python executables. The workload must be a trusted, synchronous, zero-argument callable that returns its result. Its module must be importable from `--app-root` or installed in both environments. `--app-root` is also the working directory of each run and the boundary for application sources. For a `src` layout, make the package importable in both environments or point `--app-root` at `src` if the workload can run from there.
 
@@ -55,6 +73,10 @@ The offline page shows the comparison status, workload output, application exit 
 
 The renderer accepts up to 16 MiB of JSON and shortens long values and diagnostic lists for display. Use the original JSON for the complete record. **Review both files before sharing.** They may contain sensitive captured values or diagnostic paths. HTML escaping prevents captured content from being interpreted as markup. It does not redact the data.
 
+## Performance
+
+Use a small workload that exercises the dependency calls you care about. A comparison runs up to four fresh workers. In the integrated rc2 Ubuntu 24.04 sample (CPython 3.12.13, 15 pairs), monitoring added a median 15.40 ms for 1,500 scalar calls and missed the 15 ms screen. The same benchmark passed on macOS arm64. Cheap Python calls can incur high relative overhead. The benchmark measures worker capture after imports and excludes process launch, dependency setup and report rendering. [Budgets and method](validation/PERFORMANCE.md) · [Hosted sample](https://github.com/shro-2002/divergence-tracer/actions/runs/49344946390/attempts/1)
+
 ## Reproduce the tests
 
 ```sh
@@ -63,7 +85,7 @@ The renderer accepts up to 16 MiB of JSON and shortens long values and diagnosti
 
 The runner builds and installs a wheel into a fresh tool environment. It provisions CPython 3.12.13 with NumPy 1.26.4 and 2.0.2 for the dependency pair, runs both original smoke suites, runs all six cases through the installed entry point, and tests generic workloads, limits and failure handling. Set `UV_OFFLINE=1` to replay with a warm cache. macOS arm64 was used for Milestone 1 verification.
 
-Set `C1_ARTIFACT_DIR` to retain the six NumPy reports, an incomplete-comparison report and their CLI logs. The [Linux workflow](.github/workflows/linux-validation.yml) runs the same wheel checks on Ubuntu and uploads those files with the verification log.
+Set `C1_ARTIFACT_DIR` to retain the six NumPy reports, an incomplete-comparison report and their CLI logs. The [Linux workflow](.github/workflows/linux-validation.yml) validates the wheel, renders the archived cases and uploads reports, logs and paired benchmark samples.
 
 To replay the pandas cases and an upstream GeoPandas regression, run `./validation/replay.sh /path/to/reports` from a Git checkout. The replay uses a separately installed wheel, pinned dependency environments and a disposable checkout of the consumer. [Predictions and pins](validation/PREDICTIONS.md) · [Validation results](validation/RESULTS.md)
 

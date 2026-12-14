@@ -1,3 +1,27 @@
+# 0.1.1
+
+Proposed release of the CPython 3.12 CLI. Changes since the earlier candidate include the reviewed offline HTML report, lower capture overhead on supported values, and a developer guide with a hosted dependency-upgrade example. Schema v1 and the four comparison exit codes remain the report contract.
+
+The hosted example observed a NumPy precision change after both ordinary test suites passed. The [example](examples/dependency-upgrade/README.md) shows the changed and unchanged reports and the gate's behavior. The [CLI guide](README.md) covers supported values, capture limits and conditions that produce incomplete reports. The tool is intended for bounded verification of trusted synchronous workloads.
+
+## Install or rebuild the wheel
+
+Obtain the proposed wheel and its accompanying `SHA256SUMS` and `BUILD.txt` from the release owner. From the artifact directory, verify before installing.
+
+```sh
+shasum -a 256 -c SHA256SUMS
+uv venv --python 3.12.13 .venv-tracer
+uv pip install --python .venv-tracer/bin/python --no-deps ./dependency_divergence_tracer-0.1.1-py3-none-any.whl
+.venv-tracer/bin/divergence-tracer --help
+```
+
+To rebuild, check out the exact revision in `BUILD.txt` in a clean clone. Use CPython 3.12.13 and uv 0.11.21. The build configuration pins setuptools. Run the following from the repository root, using an empty output directory outside the checkout.
+
+```sh
+export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+uv --no-config build --python 3.12.13 --wheel --out-dir /path/to/empty-artifact-dir
+```
+
 # 0.1.1rc2
 
 - Convert a saved schema v1 comparison to a self-contained HTML report with `divergence-tracer report --json report.json --html report.html`. Imported snapshots use a shared projection budget before formatting.
