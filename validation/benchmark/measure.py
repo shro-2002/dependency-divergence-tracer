@@ -51,7 +51,10 @@ def sample(case, mode, profile=False):
 
             setattr(module, name, measured)
 
-        instrument(recording, "canonical", "event_serialization")
+        if hasattr(recording, "_EVENT_SIZE_ENCODER"):
+            instrument(recording._EVENT_SIZE_ENCODER, "encode", "event_serialization")
+        else:
+            instrument(recording, "canonical", "event_serialization")
         instrument(recording, "observed", "event_snapshot_including_serialization")
         instrument(values, "canonical", "snapshot_serialization")
     start = time.perf_counter_ns()
