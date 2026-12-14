@@ -7,7 +7,7 @@ Set after reviewing the Apple M4 rc1 samples and before collecting any Milestone
 | 1,500 scalar helper calls | ≤15 ms (10 µs per call budget) | Report only |
 | 512 JSON records | ≤15 ms | Report only |
 | 48 single-thread 192×192 float64 solves | ≤5 ms | ≤35% |
-  
+
 The scalar budget reserves 1.5 seconds of monitoring per 150,000 calls at that rate in bounded independent batches. A typical CI pass has work beyond monitoring, including interpreter startup and dependency setup. A 5 ms numerical cap prevents hiding additive cost behind larger solves. The 35% ceiling caps the instrumentation share near a quarter of monitored numerical time. Report relative overhead for every workload. A hard relative limit for very cheap operations would incentivize dropping exits, even when absolute cost is small.
 
 Require 15 paired fresh processes per workload, one warm-up pair, alternating order, identical outputs in every pair, expected event counts and no trace issues. Report median, min–max and median absolute deviation, both paired overhead metrics, and median and maximum process peak RSS. Memory includes dependencies and process setup. Budget a paired median peak increase ≤16 MiB and absolute monitored peak ≤128 MiB for these fixtures, reserving substantial capacity for workers in memory-constrained CI. These are fixture budgets and do not constrain allocations by trusted workloads.
