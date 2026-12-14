@@ -39,10 +39,12 @@ done
 checkout=$scratch/geopandas
 commit=81214bf9f3eaba9f5fdcfd141ae8d16fa17fd860
 test_commit=5a3942c40830671bd613a4d09786afcdd7bcc5a1
-git clone --quiet --depth 1 --branch v1.1.2 --single-branch https://github.com/geopandas/geopandas.git "$checkout"
+git -c advice.detachedHead=false clone --quiet --depth 1 --branch v1.1.2 --single-branch https://github.com/geopandas/geopandas.git "$checkout"
 test "$(git -C "$checkout" rev-parse HEAD)" = "$commit"
 git -C "$checkout" fetch --quiet --depth 2 origin "$test_commit"
-git -C "$checkout" show --format= "$test_commit" -- geopandas/tests/test_geoseries.py > "$scratch/upstream-test.patch"
+git -C "$checkout" show --format= "$test_commit" -- geopandas/tests/test_geoseries.py > "$scratch/upstream-tests.patch"
+# The first hunk is the WKB regression. Later WKT hunks depend on another commit.
+awk '/^@@/ { ++hunk } hunk <= 1' "$scratch/upstream-tests.patch" > "$scratch/upstream-test.patch"
 git -C "$checkout" apply "$scratch/upstream-test.patch"
 test "$(git -C "$checkout" diff --name-only)" = "geopandas/tests/test_geoseries.py"
 git -C "$checkout" diff --check
