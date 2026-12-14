@@ -1,0 +1,67 @@
+"""Check release-runner preconditions without building or installing dependencies."""
+
+import os
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+import unittest
+
+
+RUNNER = Path(__file__).resolve().parents[1] / "validation" / "release.sh"
+
+
+class ReleaseRunnerTests(unittest.TestCase):
+    def setUp(self):
+        self.scratch = Path(self.enterContext(TemporaryDirectory()))
+        self.bin_dir = self.scratch / "bin"
+        self.bin_dir.mkdir()
+        self.artifacts = self.scratch / "artifacts"
+        self.env = {
+            **os.environ,
+            "PATH": f"{self.bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "RELEASE_TEST_ARTIFACTS": str(self.artifacts),
+        }
+
+    def stub(self, name, body):
+        script = self.bin_dir / name
+        script.write_text(f"#!/bin/bash\nset -eu\n{body}\n", encoding="utf-8")
+        script.chmod(0o700)
+
+    def run_release(self):
+        return subprocess.run(
+            ["bash", str(RUNNER), str(self.artifacts)],
+            capture_output=True,
+            text=True,
+            env=self.env,
+            timeout=10,
+            check=False,
+        )
+
+    def test_rejects_directory_created_before_atomic_reservation(self):
+        self.stub("mkdir", """
+if [[ ${!#} == "$RELEASE_TEST_ARTIFACTS" ]]; then
+    /bin/mkdir "$RELEASE_TEST_ARTIFACTS"
+    printf 'other run\n' > "$RELEASE_TEST_ARTIFACTS/owner"
+fi
+exec /bin/mkdir "$@"
+""")
+        self.stub("uv", 'echo "unexpected uv invocation"; exit 45')
+
+        result = self.run_release()
+
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("Cannot reserve a new artifact directory", result.stderr)
+        self.assertEqual(list(self.artifacts.iterdir()), [self.artifacts / "owner"])
+        self.assertEqual((self.artifacts / "owner").read_text(encoding="utf-8"), "other run\n")
+
+    def test_unsets_python_optimization_before_tools_run(self):
+        self.env["PYTHONOPTIMIZE"] = "1"
+        self.stub("uv", """
+printf 'PYTHONOPTIMIZE=%s\n' "${PYTHONOPTIMIZE-unset}"
+exit 45
+""")
+
+        result = self.run_release()
+
+        self.assertEqual(result.returncode, 45, result.stdout + result.stderr)
+        self.assertIn("PYTHONOPTIMIZE=unset", result.stdout)

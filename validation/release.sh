@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ $# != 1 || -e $1 ]]; then
+if [[ $# != 1 ]]; then
     echo "Usage: $0 NEW_ARTIFACT_DIRECTORY" >&2
     exit 2
 fi
-mkdir -p "$1"
+mkdir -p -- "$(dirname -- "$1")"
+if ! mkdir -- "$1"; then
+    echo "Cannot reserve a new artifact directory: $1" >&2
+    exit 2
+fi
 reports=$(cd "$1" && pwd)
 cd "$(dirname "$0")/.."
 scratch=$(mktemp -d)
@@ -13,7 +17,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 python_version=$(cat .python-version)
 
-unset PYTHONPATH PYTHONHOME NPY_PROMOTION_STATE
+unset PYTHONPATH PYTHONHOME PYTHONOPTIMIZE NPY_PROMOTION_STATE
 export PYTHONNOUSERSITE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 PROJ_NETWORK=OFF
 export C1_SOURCE_REVISION
 C1_SOURCE_REVISION=$(git rev-parse HEAD)
