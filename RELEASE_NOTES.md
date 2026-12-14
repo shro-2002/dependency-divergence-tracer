@@ -1,3 +1,11 @@
+# 0.1.1rc2
+
+- Convert a saved schema v1 comparison to a self-contained HTML report with `divergence-tracer report --json report.json --html report.html`. Imported snapshots use a shared projection budget before formatting.
+- Reduce monitoring work on supported scalar returns and reuse the canonical JSON encoder. The trace byte quota, value types and report schema are unchanged.
+- Validate the installed wheel with pinned NumPy, pandas and GeoPandas replays, deterministic HTML generation and a paired monitoring benchmark on Linux. See the [acceptance envelope](validation/PERFORMANCE.md) and [release skill](.agents/skills/validate-divergence-release/SKILL.md).
+
+Use this candidate for bounded offline verification of trusted synchronous workloads. High-frequency Python calls can see large relative overhead. Unsupported pandas and GeoPandas objects can produce incomplete captures, and application exits do not expose the native call stack. Review JSON and HTML values before sharing. See the [CLI guide](README.md) for expected statuses and limits.
+
 # 0.1.1rc1
 
 This release candidate requires CPython 3.12. It is distributed as a pure-Python wheel and has no runtime dependencies.
