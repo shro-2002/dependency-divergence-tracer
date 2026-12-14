@@ -149,6 +149,15 @@ class CliTests(unittest.TestCase):
         ''')
         self.assertEqual(process.returncode, 3)
         self.assertIn("trace byte limit reached", process.stdout)
+        from divergence_tracer.recording import MAX_TRACE_BYTES
+        from divergence_tracer.values import canonical
+
+        for environment in report["environments"].values():
+            events = environment["runs"]["traced"]["trace"]["events"]
+            total = sum(len(canonical(event)) for event in events)
+            self.assertLessEqual(total, MAX_TRACE_BYTES)
+            self.assertGreater(total + len(canonical(events[-1])), MAX_TRACE_BYTES)
+
 
     def test_exception_snapshot_does_not_invoke_class_descriptors(self):
         process, report = self.workload("""

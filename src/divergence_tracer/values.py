@@ -18,8 +18,11 @@ class UnsupportedValue(ValueError):
     """The value cannot be captured completely within the supported format."""
 
 
+_CANONICAL_ENCODER = json.JSONEncoder(sort_keys=True, allow_nan=False, separators=(",", ":"))
+
+
 def canonical(value):
-    return json.dumps(value, sort_keys=True, allow_nan=False, separators=(",", ":"))
+    return _CANONICAL_ENCODER.encode(value)
 
 
 def snapshot(value):
@@ -86,7 +89,11 @@ def snapshot(value):
         raise UnsupportedValue(f"unsupported value type {name[:120]}")
 
     result = visit(value, 0)
-    if len(canonical(result)) > MAX_PAYLOAD:
+    # These exact primitive types have fixed-size metadata and already passed
+    # the 256-bit integer and finite float checks. Their JSON is under 128 bytes.
+    if (result["type"] not in ("none", "bool", "int", "float") or MAX_PAYLOAD < 128) and len(
+        canonical(result)
+    ) > MAX_PAYLOAD:
         raise UnsupportedValue("snapshot JSON byte limit exceeded")
     return result
 

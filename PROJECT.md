@@ -16,6 +16,6 @@ Validate the wheel on Linux with GitHub Actions. Replay predeclared pandas migra
 
 Build a self-contained HTML view for saved comparison reports. Preserve schema v1, the comparison command and its exit codes. Verify all four outcomes, escaped content and responsive browser behavior using real NumPy, pandas and GeoPandas evidence. [CLI guide](README.md#open-a-comparison-in-a-browser)
 
-## Next milestone
+## Milestone 4
 
-Verify the reporting build from a clean Linux wheel install, replay pandas and GeoPandas on Linux, and document release thresholds before tagging a release.
+Prepare a separately versioned candidate for bounded offline verification. Close the HTML review, exercise pinned NumPy, pandas and GeoPandas workloads from an installed wheel, and retain report and paired benchmark artifacts on macOS and hosted Linux. Preserve the rc1 and HTML commits and keep publication, final tagging and visibility changes outside this milestone. [Performance acceptance](validation/PERFORMANCE.md)

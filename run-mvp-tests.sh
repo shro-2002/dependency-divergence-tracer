@@ -18,8 +18,12 @@ export PYTHONNOUSERSITE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMU
 uv --no-config venv --python "$python_version" "$scratch/tool"
 uv --no-config venv --python "$python_version" "$scratch/before"
 uv --no-config venv --python "$python_version" "$scratch/after"
-uv --no-config build --python "$python_version" --wheel --out-dir "$scratch/dist"
-uv --no-config pip install --python "$scratch/tool/bin/python" --no-deps "$scratch"/dist/*.whl
+if [ -z "${C1_WHEEL:-}" ]; then
+    uv --no-config build --python "$python_version" --wheel --out-dir "$scratch/dist"
+    set -- "$scratch"/dist/*.whl
+    C1_WHEEL=$1
+fi
+uv --no-config pip install --python "$scratch/tool/bin/python" --no-deps "$C1_WHEEL"
 uv --no-config pip install --python "$scratch/before/bin/python" --only-binary :all: numpy==1.26.4
 uv --no-config pip install --python "$scratch/after/bin/python" --only-binary :all: numpy==2.0.2
 
