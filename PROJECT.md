@@ -12,10 +12,10 @@ Acceptance requires the three predicted NumPy changes, all three exact consumer 
 
 Validate the wheel on Linux with GitHub Actions. Replay predeclared pandas migration cases and an upstream GeoPandas regression using the installed CLI. Preserve the NumPy oracle and add regression coverage for any discovered product defect.
 
-## Milestone 2
+## Milestone 3
 
-Validate the wheel on Linux with GitHub Actions. Replay predeclared pandas migration cases and an upstream GeoPandas regression using the installed CLI. Preserve the NumPy oracle and add regression coverage for any discovered product defect.
+Build a self-contained HTML view for saved comparison reports. Preserve schema v1, the comparison command and its exit codes. Verify all four outcomes, escaped content and responsive browser behavior using real NumPy, pandas and GeoPandas evidence. [CLI guide](README.md#open-a-comparison-in-a-browser)
 
 ## Next milestone
 
-Run the Linux workflow on an authorized remote and verify its artifacts. Prepare a release candidate, verify fresh installation and both demos, and measure monitoring overhead before tagging a release.
+Verify the reporting build from a clean Linux wheel install, replay pandas and GeoPandas on Linux, and document release thresholds before tagging a release.
