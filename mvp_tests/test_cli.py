@@ -253,6 +253,30 @@ class SpikeCliTests(unittest.TestCase):
         self.assertEqual(difference["before"]["function"], "old_path")
         self.assertEqual(difference["after"]["function"], "new_path")
 
+    def test_failure_summary_prioritizes_failure_over_unsupported_exits(self):
+        before_prefix = subprocess.check_output(
+            [BEFORE, "-I", "-c", "import sys; print(sys.prefix)"], text=True
+        ).strip()
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            (root / "workload.py").write_text(dedent(f"""\
+                import sys
+                def helper(): return object()
+                def run():
+                    if sys.prefix != {before_prefix!r}:
+                        raise TypeError("secret-error-message")
+                    for _ in range(12):
+                        helper()
+                    return 1
+            """))
+            process, report = run_cli(root, "workload:run", root / "report.json", BEFORE, AFTER)
+        self.assertEqual(process.returncode, 2, process)
+        self.assertEqual(report["status"], "failed")
+        self.assertGreater(len(report["diagnostics"]), 10)
+        self.assertIn("after plain / execute workload at workload.py:5 (run) / builtins.TypeError",
+                      process.stdout)
+        self.assertNotIn("secret-error-message", process.stdout)
+
     def test_tool_library_directory_is_absent_from_worker_import_paths(self):
         tool_parent = str(Path(divergence_tracer.__file__).resolve().parent.parent)
         with tempfile.TemporaryDirectory() as scratch:

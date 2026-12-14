@@ -106,7 +106,8 @@ def describe(report):
             if event is not None:
                 site += f" [{exit_summary(event)}]"
             print_safe(f"  {side}  {site}")
-    issues = report["diagnostics"]
+    # Keep execution failures and comparison-wide issues visible when capture is noisy.
+    issues = sorted(report["diagnostics"], key=lambda issue: issue["stage"] in {"capture output", "capture exit"})
     for issue in issues[:10]:
         target = " ".join(part for part in (issue["environment"], issue.get("mode")) if part)
         detail = issue.get("message") or issue.get("exception") or issue.get("unsupported")
