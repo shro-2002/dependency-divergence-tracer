@@ -29,12 +29,12 @@ def retain_report(destination, name, process):
         )
 
 
-def run_cli(root, entry, destination, before=sys.executable, after=sys.executable, options=()):
+def run_cli(root, entry, destination, before=sys.executable, after=sys.executable, options=(), env=None):
     tool = [CLI] if CLI else [sys.executable, "-m", "divergence_tracer.cli"]
     process = subprocess.run(
         [*tool, "compare", "--before", before, "--after", after, "--app-root", str(root),
          "--workload", entry, "--json", str(destination), *options],
-        capture_output=True, text=True, timeout=20,
+        capture_output=True, text=True, timeout=20, env=env,
     )
     report = json.loads(destination.read_text()) if destination.exists() else None
     return process, report
@@ -50,7 +50,7 @@ class CliTests(unittest.TestCase):
         self.destination = self.base / "report.json"
 
     def workload(self, source, name="run", **kwargs):
-        (self.root / "workload.py").write_text(dedent(source))
+        (self.root / "workload.py").write_text(dedent(source), encoding="utf-8")
         process, report = run_cli(self.root, f"workload:{name}", self.destination, **kwargs)
         self.assertIsNotNone(report, process.stderr)
         return process, report
@@ -94,6 +94,25 @@ class CliTests(unittest.TestCase):
         self.assertEqual(report["diagnostics"][0]["exception"], "builtins.ValueError")
         self.assertIn("workload.py:2 (run)", process.stdout)
         self.assertNotIn(b"secret-error-message", self.destination.read_bytes() + process.stdout.encode())
+
+    def test_non_ascii_scoped_failure_can_report_to_ascii_terminal(self):
+        package = self.root / "nested space"
+        package.mkdir()
+        (package / "consumer.py").write_text(
+            "def exécuter(): raise TypeError('secret-error-message')\n", encoding="utf-8"
+        )
+        process, report = self.workload(
+            "import sys\nsys.path.insert(0, 'nested space')\nfrom consumer import exécuter as run\n",
+            env={**os.environ, "PYTHONIOENCODING": "ascii"},
+        )
+        self.assertEqual(process.returncode, 2, process)
+        diagnostic = report["diagnostics"][0]
+        self.assertEqual(diagnostic["exception"], "builtins.TypeError")
+        self.assertEqual(diagnostic["location"], {
+            "file": "nested space/consumer.py", "function": "exécuter", "line": 1,
+        })
+        self.assertIn(r"ex\xe9cuter", process.stdout)
+        self.assertNotIn("secret-error-message", process.stdout + self.destination.read_text())
 
     def test_worker_timeout_and_early_exit(self):
         process, report = self.workload("def run():\n    while True: pass\n", options=("--timeout", "0.3"))
