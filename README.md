@@ -1,16 +1,54 @@
 # Dependency Upgrade Divergence Tracer
 
-A runnable spike for detecting application behavior changed by a NumPy upgrade while the same smoke tests pass in both environments.
+Compare a deterministic Python workload before and after a dependency upgrade. The tracer checks the workload's returned value and reports the first observed difference among comparable application exits, or where the exit sequences stop lining up. A reported location identifies an observation in application code. Establishing the root cause requires separate investigation.
 
-## Replay
+## Install and run
 
-Install uv. The runner obtains CPython 3.12.13 and compatible NumPy wheels from public distributions if needed. The measured platform is macOS arm64.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run this in a checkout of the product repository. The build uses a pinned setuptools version and has no runtime dependencies. CPython 3.12 is required for the CLI and both workload environments. The replay script pins 3.12.13.
 
 ```sh
-./run-spike.sh > report.json
-python3 verify_spike.py report.json
+uv venv --python 3.12.13 .venv-tracer
+uv pip install --python .venv-tracer/bin/python .
 ```
 
-The runner writes smoke-test logs to standard error, the comparison to standard output and deletes its temporary environments. A warm uv cache supports offline replay by setting `UV_OFFLINE=1`.
+Install the baseline and upgraded dependencies using your application's normal environment manager. Pass paths to their Python executables. The workload must be a trusted, synchronous, zero-argument callable that returns its result. Its module must be importable from `--app-root` or installed in both environments. `--app-root` is also the working directory of each run and the boundary for application sources. For a `src` layout, make the package importable in both environments or point `--app-root` at `src` if the workload can run from there.
 
-[Measured results](RESULTS.md) · [Pre-run case oracle](CASES.md) · [Product scope](PROJECT.md) · [Architecture](ARCHITECTURE.md)
+```sh
+.venv-tracer/bin/divergence-tracer compare \
+  --before /path/to/baseline/bin/python \
+  --after /path/to/upgraded/bin/python \
+  --app-root /path/to/application \
+  --workload checks.upgrade:replay \
+  --json report.json
+```
+
+For example, `checks/upgrade.py` could call an application reader with a fixed string and return the parsed fields as a dictionary. Keep external state stable and make the workload safe to repeat. The CLI runs it up to four times in fresh processes, once with monitoring disabled and once enabled per environment. It checks exact equality of each pair of supported workload outputs. Files, database writes, timing, stdout and other side effects are outside that parity check. Worker stdout and stderr are discarded.
+
+**Use trusted workload code and trusted Python environments only.** The workers execute with your permissions, inherit the ordinary process environment, and can access your files and network. Subprocesses provide independent interpreter state and do not constitute a security sandbox. Reports can contain sensitive return values. Return only fields suitable for the report.
+
+## Read the results
+
+| Exit | Status | Meaning |
+|---:|---|---|
+| 0 | `unchanged` | Supported workload outputs and recorded application exits matched. |
+| 1 | `changed` | A complete comparison observed a different output, exit, or exit sequence. |
+| 2 | `failed` | Invalid usage, interpreter or workload failure, timeout, or report write error. |
+| 3 | `incomplete` | Capture was missing, unsupported or truncated, or parity failed. Observed changes may still appear. |
+
+The CLI reports file, line, qualified function name and exit outcome when available. `--json` writes a report with `schema_version: 1`, `status`, `output_changed`, `first_exit_difference`, per-environment runs and parity, and diagnostic entries. Unavailable comparisons use `null`. An `aligned_exit` pairs the same exit identity. A `sequence` difference shows the two observations at the point where pairing stopped, with `null` for a missing side. Treat these positions as a starting point for inspection. CI can use the exit code directly. Validation failures from argument parsing occur before a report can be written.
+
+Workload results and return payloads support exact built-in `None`, booleans, integers, finite floats, strings, lists, tuples and dictionaries with string keys. Optional NumPy support covers bounded, exact `ndarray` and supported scalar types with boolean, integer or finite real-float dtypes up to eight bytes. NumPy JSON payloads contain dtype, shape and C-order flattened data. Comparisons are exact, including type and floating-point sign of zero. A caught exception unwinding through a scoped function records its qualified type. An exception escaping the workload is an execution failure. The tracer captures return values and exception types without recording arguments, local variables, exception messages or process output.
+
+Each snapshot is limited to 256 nodes, nesting depth 8, 1,024 total string characters, 256 bits per integer and 16 KiB of JSON. Each trace has a 2 MiB event budget plus a default 2,048-exit limit (`--max-events`). Worker timeout defaults to 30 seconds per process (`--timeout`). These limits govern tracer capture and direct workers. The workload manages its own memory, side effects and child processes.
+
+The collector observes synchronous Python exits during the callable and excludes imports performed while loading the entry point, installed dependency directories, and symlinks that resolve outside the application. Use single-threaded workloads. Native internals, yields, asynchronous behavior, subprocess activity and changes that cancel before a Python exit are outside coverage. Repeated calls at the same sites can remain indistinguishable. [Architecture](ARCHITECTURE.md)
+
+## Reproduce the tests
+
+```sh
+./run-mvp-tests.sh
+```
+
+The runner builds and installs a wheel into a fresh tool environment. It provisions CPython 3.12.13 with NumPy 1.26.4 and 2.0.2 for the dependency pair, runs both original smoke suites, runs all six cases through the installed entry point, and tests generic workloads, limits and failure handling. Set `UV_OFFLINE=1` to replay with a warm cache. macOS arm64 was used for Milestone 1 verification.
+
+The original spike remains runnable with `./run-spike.sh > report.json` and `python3 verify_spike.py report.json`. [Spike results](RESULTS.md) · [Pre-run oracle](CASES.md)
