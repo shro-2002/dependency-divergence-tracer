@@ -118,12 +118,12 @@ def describe(report):
         print(f"  {len(issues) - 10} more diagnostics. Use --json for the full report.")
 
 
-def write_report(path, report):
+def write_report(path, contents):
     temp = None
     try:
         with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, encoding="utf-8", delete=False) as stream:
             temp = Path(stream.name)
-            stream.write(canonical(report) + "\n")
+            stream.write(contents)
         temp.replace(path)
     finally:
         if temp is not None:
@@ -141,7 +141,24 @@ def main(argv=None):
     command.add_argument("--json", type=Path, help="write a versioned JSON report to this file")
     command.add_argument("--timeout", type=float, default=30, help="seconds per worker (default 30)")
     command.add_argument("--max-events", type=int, default=2048, help="maximum exits per trace (default 2048)")
+    render = commands.add_parser("report", help="render a saved JSON comparison as offline HTML")
+    render.add_argument("--json", type=Path, required=True, help="read a schema v1 comparison report")
+    render.add_argument("--html", type=Path, required=True, help="write the HTML report to this file")
     args = parser.parse_args(argv)
+    if args.command == "report":
+        from .html_report import read_report, render_report
+
+        try:
+            if args.json.resolve() == args.html.resolve() or (
+                args.html.exists() and args.json.exists() and args.json.samefile(args.html)
+            ):
+                raise ValueError("use distinct JSON input and HTML output paths")
+            write_report(args.html, render_report(read_report(args.json)))
+        except (OSError, ValueError, RuntimeError) as exc:
+            print_safe(f"Could not render HTML report: {exc}", file=sys.stderr)
+            return EXIT_CODES["failed"]
+        return EXIT_CODES["unchanged"]
+
     if not args.app_root.is_dir():
         command.error("--app-root must be an existing directory")
     if not re.fullmatch(r"(?:[^\W\d]\w*\.)*[^\W\d]\w*:[^\W\d]\w*", args.workload):
@@ -165,7 +182,7 @@ def main(argv=None):
     describe(report)
     if args.json is not None:
         try:
-            write_report(args.json, report)
+            write_report(args.json, canonical(report) + "\n")
         except OSError as exc:
             print_safe(f"Could not write report to {args.json}: {exc.strerror}", file=sys.stderr)
             return EXIT_CODES["failed"]
