@@ -51,4 +51,8 @@ The collector observes synchronous Python exits during the callable and excludes
 
 The runner builds and installs a wheel into a fresh tool environment. It provisions CPython 3.12.13 with NumPy 1.26.4 and 2.0.2 for the dependency pair, runs both original smoke suites, runs all six cases through the installed entry point, and tests generic workloads, limits and failure handling. Set `UV_OFFLINE=1` to replay with a warm cache. macOS arm64 was used for Milestone 1 verification.
 
+Set `C1_ARTIFACT_DIR` to retain the six NumPy reports, an incomplete-comparison report and their CLI logs. The [Linux workflow](.github/workflows/linux-validation.yml) runs the same wheel checks on Ubuntu and uploads those files with the verification log.
+
+To replay the pandas cases and an upstream GeoPandas regression, run `./validation/replay.sh /path/to/reports` from a Git checkout. The replay uses a separately installed wheel, pinned dependency environments and a disposable checkout of the consumer. [Predictions and pins](validation/PREDICTIONS.md) · [Validation results](validation/RESULTS.md)
+
 The original spike remains runnable with `./run-spike.sh > report.json` and `python3 verify_spike.py report.json`. [Spike results](RESULTS.md) · [Pre-run oracle](CASES.md)

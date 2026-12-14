@@ -8,6 +8,14 @@ Ship an installable local CLI for two CPython 3.12 interpreters, one trusted syn
 
 Acceptance requires the three predicted NumPy changes, all three exact consumer sites, three quiet controls, both smoke suites and all 12 within-version output parity checks. Also verify a fresh installation, external application workloads, changed exit sequences, failed executions and bounded capture. [CLI guide](README.md) · [Architecture](ARCHITECTURE.md) · [Original case oracle](CASES.md)
 
+## Milestone 2
+
+Validate the wheel on Linux with GitHub Actions. Replay predeclared pandas migration cases and an upstream GeoPandas regression using the installed CLI. Preserve the NumPy oracle and add regression coverage for any discovered product defect.
+
+## Milestone 2
+
+Validate the wheel on Linux with GitHub Actions. Replay predeclared pandas migration cases and an upstream GeoPandas regression using the installed CLI. Preserve the NumPy oracle and add regression coverage for any discovered product defect.
+
 ## Next milestone
 
-Exercise a separately pinned dependency upgrade with a user-facing demo, run the wheel-installed acceptance suite in Linux CI, and prepare the first tagged competition release.
+Run the Linux workflow on an authorized remote and verify its artifacts. Prepare a release candidate, verify fresh installation and both demos, and measure monitoring overhead before tagging a release.
