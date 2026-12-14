@@ -10,7 +10,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from divergence_tracer.comparison import compare
-from divergence_tracer.html_report import MAX_DIAGNOSTICS, MAX_REPORT_BYTES, render_report
+from divergence_tracer.html_report import MAX_DIAGNOSTICS, MAX_REPORT_BYTES, MAX_VALUE_CHARS, render_report
 from divergence_tracer.values import snapshot
 
 
@@ -156,6 +156,18 @@ class RenderTests(unittest.TestCase):
         self.assertIn("final-before", html)
         self.assertIn("final-after", html)
         self.assertNotIn("Preview shortened", html)
+
+    def test_paired_previews_use_one_format_at_the_pretty_size_boundary(self):
+        # One additional character pushes the indented preview over the limit.
+        before = snapshot(["😃" * 907, *range(104)])
+        after = snapshot(["😃" * 908, *range(104)])
+        self.assertLess(len(json.dumps(before, sort_keys=True, indent=2)), MAX_VALUE_CHARS)
+        self.assertGreater(len(json.dumps(after, sort_keys=True, indent=2)), MAX_VALUE_CHARS)
+        report = compare("checks:replay", runs({"snapshot": before}, {"snapshot": after}))
+        document = Document(render_report(report))
+        previews = [part for part in document.contents if part.startswith('{"items":')]
+        self.assertEqual(len(previews), 2)
+        self.assertTrue(all("\n" not in preview for preview in previews))
 
     def test_workload_capture_diagnostic_precedes_noisy_exit_diagnostics(self):
         output = {"snapshot": snapshot(7)}
