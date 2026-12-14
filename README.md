@@ -56,3 +56,5 @@ Set `C1_ARTIFACT_DIR` to retain the six NumPy reports, an incomplete-comparison 
 To replay the pandas cases and an upstream GeoPandas regression, run `./validation/replay.sh /path/to/reports` from a Git checkout. The replay uses a separately installed wheel, pinned dependency environments and a disposable checkout of the consumer. [Predictions and pins](validation/PREDICTIONS.md) · [Validation results](validation/RESULTS.md)
 
 The original spike remains runnable with `./run-spike.sh > report.json` and `python3 verify_spike.py report.json`. [Spike results](RESULTS.md) · [Pre-run oracle](CASES.md)
+
+See the [release notes](RELEASE_NOTES.md) and [MIT license](LICENSE).

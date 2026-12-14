@@ -1,6 +1,6 @@
 # Milestone 2 validation
 
-Verified on macOS arm64 with CPython 3.12.13. The installed wheel passed all 16 MVP tests and both original three-test smoke suites. The six NumPy reports and the original spike replay matched the Milestone 1 files byte for byte. The Ubuntu 24.04 workflow passed static validation. A GitHub-hosted run is pending because the product repository has no configured remote. [Workflow](../.github/workflows/linux-validation.yml)
+Verified on macOS arm64 with CPython 3.12.13. The installed wheel passed all 16 MVP tests and both original three-test smoke suites. The six NumPy reports and the original spike replay matched the Milestone 1 files byte for byte. The Ubuntu 24.04 workflow passed static validation. This report records the Milestone 2 local runs. The workflow retains separate hosted verification logs and reports. [Workflow](../.github/workflows/linux-validation.yml)
 
 ## Pandas 2.3.3 to 3.0.0
 
@@ -28,4 +28,4 @@ The issue's published hex-string input with a missing entry reproduced the repor
 
 Two terminal reporting defects reproduced and received regression tests. An ASCII terminal could abort before the JSON report was written when the source symbol contained non-ASCII characters. Unsupported exit diagnostics could also push the upgraded exception out of the terminal summary. The CLI now escapes text as needed for the terminal encoding and shows comparison-wide issues before individual capture diagnostics. JSON payloads and unsupported-value rules retain their original format.
 
-The comparisons cover trusted, synchronous workloads. Uncaught failures expose the deepest scoped failure site and prevent aligned comparison for the failed execution. Trace sequence drift can end alignment before the affected public call. Linux execution, Windows behavior and monitoring overhead remain unmeasured.
+The comparisons cover trusted, synchronous workloads. Uncaught failures expose the deepest scoped failure site and prevent aligned comparison for the failed execution. Trace sequence drift can end alignment before the affected public call. The Milestone 2 runs did not measure Windows behavior or monitoring overhead.
