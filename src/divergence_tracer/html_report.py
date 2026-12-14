@@ -131,6 +131,9 @@ def snapshot_data(value):
     """Project documented fields within a shared node and text budget."""
     nodes = MAX_NODES
     text = MAX_TEXT
+    # Recorder dtypes are compact (for example, "<f8"). Give their metadata
+    # a shared allowance without taking text capacity away from captured values.
+    dtype_text = 3 * MAX_NODES
 
     def bounded_text(value):
         nonlocal text
@@ -140,7 +143,7 @@ def snapshot_data(value):
         return value
 
     def visit(value, depth):
-        nonlocal nodes
+        nonlocal nodes, dtype_text
         nodes -= 1
         if nodes < 0 or depth > MAX_DEPTH:
             raise PreviewLimit
@@ -160,7 +163,8 @@ def snapshot_data(value):
                 result["value"] = scalar
         elif kind in ("ndarray", "numpy_scalar"):
             if isinstance(value.get("dtype"), str):
-                if len(value["dtype"]) > MAX_TEXT:
+                dtype_text -= len(value["dtype"])
+                if dtype_text < 0:
                     raise PreviewLimit
                 result["dtype"] = value["dtype"]
             for key, limit in (("shape", MAX_DEPTH), ("data", nodes)):
