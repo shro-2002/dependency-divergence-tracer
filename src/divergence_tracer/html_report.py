@@ -192,18 +192,18 @@ def snapshot_data(value):
     return visit(value, 0)
 
 
-def payload(value):
+def prepare_payload(value):
     value = mapping(value)
     if isinstance(value.get("exception"), str):
-        return f"<p>Exception type {code(value['exception'])}</p>"
+        return f"<p>Exception type {code(value['exception'])}</p>", None
     if isinstance(value.get("unsupported"), str):
-        return f"<p>Unsupported value. {safe(value['unsupported'])}</p>"
+        return f"<p>Unsupported value. {safe(value['unsupported'])}</p>", None
     try:
         snapshot = snapshot_data(value.get("snapshot"))
     except PreviewLimit:
-        return "<p>Captured value exceeds the preview budget. See the source JSON.</p>"
+        return "<p>Captured value exceeds the preview budget. See the source JSON.</p>", None
     if not snapshot or "type" not in snapshot:
-        return '<p class="meta">No captured value available.</p>'
+        return '<p class="meta">No captured value available.</p>', None
     metadata = field("Type", code(snapshot["type"]))
     if "dtype" in snapshot:
         metadata += field("Dtype", code(snapshot["dtype"]))
@@ -214,18 +214,32 @@ def payload(value):
         inline = json.dumps(data, ensure_ascii=True)
         if len(inline) <= 120:
             metadata += field("Value", code(inline))
-    preview = json.dumps(snapshot, indent=2, sort_keys=True, ensure_ascii=True)
-    if len(preview) > MAX_VALUE_CHARS:
-        # A recorded snapshot can fit the compact wire format even when
-        # indentation would hide the part that differs.
-        preview = json.dumps(snapshot, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
-    if len(preview) > MAX_VALUE_CHARS:
-        preview = preview[:MAX_VALUE_CHARS] + "\n… Preview shortened. See the source JSON for the full snapshot."
-    return (f"<dl>{metadata}</dl><details><summary>View captured value</summary>"
-            f"<pre>{escape(preview)}</pre></details>")
+    return f"<dl>{metadata}</dl>", snapshot
 
 
-def exit_observation(event):
+def paired_payloads(values):
+    results = {side: prepare_payload(values[side]) for side in SIDES}
+    snapshots = {side: snapshot for side, (_, snapshot) in results.items() if snapshot is not None}
+    previews = {side: json.dumps(snapshot, indent=2, sort_keys=True) for side, snapshot in snapshots.items()}
+    # If indentation hides a captured difference on either side, format both
+    # previews compactly so they remain directly comparable.
+    if any(len(preview) > MAX_VALUE_CHARS for preview in previews.values()):
+        previews = {
+            side: json.dumps(snapshot, sort_keys=True, separators=(",", ":"))
+            for side, snapshot in snapshots.items()
+        }
+    rendered = {}
+    for side, (body, _) in results.items():
+        if side in previews:
+            preview = previews[side]
+            if len(preview) > MAX_VALUE_CHARS:
+                preview = preview[:MAX_VALUE_CHARS] + "\n… Preview shortened. See the source JSON for the full snapshot."
+            body += f"<details><summary>View captured value</summary><pre>{escape(preview)}</pre></details>"
+        rendered[side] = body
+    return rendered
+
+
+def exit_observation(event, rendered_payload):
     if not isinstance(event, dict):
         return '<p class="meta">No exit available at this position.</p>'
     caller = event.get("caller")
@@ -234,7 +248,7 @@ def exit_observation(event):
     if isinstance(caller, list) and len(caller) == 3:
         file, function, line = caller
         context += field("In-scope caller", f"{code(file)} · line {safe(line)} · {code(function)}")
-    return (f"{location(event)}{payload(event.get('payload'))}"
+    return (f"{location(event)}{rendered_payload}"
             f"<details><summary>View exit context</summary><dl>{context}</dl></details>")
 
 
@@ -255,7 +269,8 @@ def observed_exit(difference, status):
         return f"<section><h2>Application exits</h2><p>{message}</p></section>"
     index = difference.get("index")
     position = f' <span class="meta">Trace index {safe(index)} (zero-based).</span>' if type(index) is int else ""
-    observations = grid(card(side, exit_observation(difference.get(side))) for side in SIDES)
+    payloads = paired_payloads({side: mapping(difference.get(side)).get("payload") for side in SIDES})
+    observations = grid(card(side, exit_observation(difference.get(side), payloads[side])) for side in SIDES)
     return f"<section><h2>{heading}</h2><p>{explanation}{position}</p>{observations}</section>"
 
 
@@ -342,7 +357,8 @@ def render_report(report):
         output_text = "Captured workload output matched."
     else:
         output_text = "Output comparison unavailable."
-    values = grid(card(side, payload(run(environments[side], "plain").get("output"))) for side in SIDES)
+    payloads = paired_payloads({side: run(environments[side], "plain").get("output") for side in SIDES})
+    values = grid(card(side, payloads[side]) for side in SIDES)
     metadata = grid(card(side, environment_info(environments[side])) for side in SIDES)
     exits = observed_exit(report.get("first_exit_difference"), status)
     return f"""<!doctype html>
