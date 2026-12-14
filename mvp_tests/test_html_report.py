@@ -139,10 +139,35 @@ class RenderTests(unittest.TestCase):
         report["status"] = "incomplete"
         report["diagnostics"] = [{"message": "bounded diagnostic"}] * (MAX_DIAGNOSTICS + 1)
         html = render_report(report)
-        self.assertIn("Preview shortened", html)
+        self.assertIn('"type":"list"', Document(html).text)
         self.assertIn("1 additional entries", html)
         self.assertEqual(html.count("bounded diagnostic"), MAX_DIAGNOSTICS)
         self.assertLess(len(html), 50_000)
+
+    def test_compact_preview_preserves_difference_after_indented_limit(self):
+        def nested(last):
+            value = ["😃" * 800, *range(190), last]
+            for _ in range(5):
+                value = [value]
+            return {"snapshot": snapshot(value)}
+
+        observations = runs(nested("final-before"), nested("final-after"))
+        html = render_report(compare("checks:replay", observations))
+        self.assertIn("final-before", html)
+        self.assertIn("final-after", html)
+        self.assertNotIn("Preview shortened", html)
+
+    def test_workload_capture_diagnostic_precedes_noisy_exit_diagnostics(self):
+        output = {"snapshot": snapshot(7)}
+        observations = runs(output, output)
+        observations["before"]["traced"]["trace"]["events"] = [
+            exit_event({"unsupported": "noisy exit"})
+        ] * (MAX_DIAGNOSTICS + 1)
+        observations["after"]["traced"]["output"] = {"unsupported": "unsupported monitored output"}
+        html = render_report(compare("checks:replay", observations))
+        diagnostics = html.split("<h2>Capture and comparison diagnostics</h2>", 1)[1]
+        self.assertLess(diagnostics.index("unsupported monitored output"), diagnostics.index("noisy exit"))
+        self.assertEqual(diagnostics.count("noisy exit"), MAX_DIAGNOSTICS - 1)
 
     def test_imported_snapshot_shares_budget_across_branches(self):
         child = {"type": "list", "items": [{"type": "int", "value": 1}] * 128}
@@ -247,6 +272,18 @@ class ReportCommandTests(unittest.TestCase):
             self.assertEqual(outcome.returncode, 2)
             self.assertIn(detail, outcome.stderr)
             self.assertEqual(self.source.read_bytes(), original)
+
+    def test_invalid_numeric_constants_leave_existing_html_intact(self):
+        self.destination.write_text("existing")
+        for token in ("NaN", "Infinity", "-Infinity"):
+            with self.subTest(token=token):
+                self.source.write_text(
+                    '{"schema_version":1,"status":"incomplete","workload":' + token + '}'
+                )
+                outcome = self.convert()
+                self.assertEqual(outcome.returncode, 2)
+                self.assertIn("valid comparison JSON", outcome.stderr)
+                self.assertEqual(self.destination.read_text(), "existing")
 
     def test_oversized_json(self):
         with self.source.open("wb") as stream:
