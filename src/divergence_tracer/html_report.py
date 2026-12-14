@@ -76,13 +76,17 @@ def validate_report(report):
     return report
 
 
+def reject_constant(value):
+    raise ValueError(f"Invalid JSON numeric constant: {value}")
+
+
 def read_report(path):
     with path.open("rb") as stream:
         raw = stream.read(MAX_REPORT_BYTES + 1)
     if len(raw) > MAX_REPORT_BYTES:
         raise ValueError("JSON report exceeds the 16 MiB input limit")
     try:
-        report = json.loads(raw)
+        report = json.loads(raw, parse_constant=reject_constant)
     except (ValueError, RecursionError):
         raise ValueError("expected readable, valid comparison JSON") from None
     return validate_report(report)
@@ -212,6 +216,10 @@ def payload(value):
             metadata += field("Value", code(inline))
     preview = json.dumps(snapshot, indent=2, sort_keys=True, ensure_ascii=True)
     if len(preview) > MAX_VALUE_CHARS:
+        # A recorded snapshot can fit the compact wire format even when
+        # indentation would hide the part that differs.
+        preview = json.dumps(snapshot, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
+    if len(preview) > MAX_VALUE_CHARS:
         preview = preview[:MAX_VALUE_CHARS] + "\n… Preview shortened. See the source JSON for the full snapshot."
     return (f"<dl>{metadata}</dl><details><summary>View captured value</summary>"
             f"<pre>{escape(preview)}</pre></details>")
@@ -305,7 +313,13 @@ def issues_sections(report, environments):
         body = diagnostic_list(failures) if failures else "<p>Worker failure details are unavailable.</p>"
         failure_section = f"<section><h2>Execution failures</h2>{body}</section>"
     # Put comparison-wide issues ahead of repetitive unsupported exit diagnostics.
-    remaining.sort(key=lambda issue: issue.get("stage") in ("capture output", "capture exit"))
+    def priority(issue):
+        stage = issue.get("stage")
+        if stage == "capture exit":
+            return 2
+        return 1 if stage == "capture output" else 0
+
+    remaining.sort(key=priority)
     if remaining:
         body = diagnostic_list(remaining)
         diagnostics = f"<details open><summary>View diagnostic entries</summary>{body}</details>"
