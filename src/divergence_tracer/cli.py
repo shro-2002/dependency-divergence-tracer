@@ -1,0 +1,143 @@
+"""Run and report a dependency comparison from the command line."""
+
+import argparse
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from .comparison import compare
+from .recording import MAX_TRACE_BYTES
+from .values import MAX_PAYLOAD, canonical
+
+WORKER_BOOTSTRAP = (
+    "import sys; sys.path.insert(0, sys.argv.pop(1)); "
+    "from divergence_tracer.worker import main; main()"
+)
+EXIT_CODES = {"unchanged": 0, "changed": 1, "failed": 2, "incomplete": 3}
+PACKAGE_PARENT = str(Path(__file__).resolve().parent.parent)
+WORKER_RESULT_LIMIT = MAX_TRACE_BYTES + MAX_PAYLOAD + 65_536
+
+
+def run_worker(python, root, entry, mode, timeout, max_events, destination):
+    def error(stage, message):
+        return {"error": {"stage": stage, "message": message}}
+
+    # Preserve the venv path even if its Python is a symlink to the base interpreter.
+    command = [os.path.abspath(python), "-I", "-B", "-c", WORKER_BOOTSTRAP, PACKAGE_PARENT,
+               str(root), entry, mode, str(max_events), str(destination)]
+    try:
+        process = subprocess.run(command, cwd=root, timeout=timeout, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as exc:
+        return error("start interpreter", f"{python}: {exc.strerror or type(exc).__name__}")
+    except subprocess.TimeoutExpired:
+        return error("run worker", f"exceeded {timeout:g} seconds; check the workload or increase --timeout")
+    if process.returncode:
+        return error("run worker", f"interpreter exited with code {process.returncode}; check the workload directly")
+    try:
+        with destination.open("rb") as stream:
+            raw = stream.read(WORKER_RESULT_LIMIT + 1)
+        if len(raw) > WORKER_RESULT_LIMIT:
+            return error("read worker result", "worker result exceeded the protocol size limit")
+        result = json.loads(raw)
+        if not isinstance(result, dict) or not {"error", "output"}.intersection(result):
+            return error("read worker result", "unexpected worker result")
+        return result
+    except (OSError, ValueError):
+        return error("read worker result", "missing or invalid worker result; check the workload for early termination")
+
+
+def location(event):
+    if event is None:
+        return "no exit at this position"
+    return f"{event['file']}:{event['line']} ({event['function']})"
+
+
+def describe(report):
+    print(f"{report['status'].upper()}  {report['workload']}")
+    if report["output_changed"] is not None:
+        print(f"Workload output {'changed' if report['output_changed'] else 'matched'}")
+    difference = report["first_exit_difference"]
+    if difference is not None:
+        if difference["kind"] == "aligned_exit":
+            print("First observed difference among comparable exits")
+        else:
+            print("First unaligned exit position (sequence changed)")
+        for side in ("before", "after"):
+            event = difference[side]
+            site = location(event)
+            if event is not None:
+                outcome = event["payload"].get("exception") or event["kind"]
+                site += f" [{outcome}]"
+            print(f"  {side}  {site}")
+    issues = report["diagnostics"]
+    for issue in issues[:10]:
+        target = " ".join(part for part in (issue["environment"], issue.get("mode")) if part)
+        detail = issue.get("message") or issue.get("exception") or issue.get("unsupported")
+        site = f" at {location(issue['location'])}" if issue.get("location") else ""
+        print(f"  {target} / {issue['stage']}{site} / {detail}")
+    if len(issues) > 10:
+        print(f"  {len(issues) - 10} more diagnostics. Use --json for the full report.")
+
+
+def write_report(path, report):
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, encoding="utf-8", delete=False) as stream:
+            temp = Path(stream.name)
+            stream.write(canonical(report) + "\n")
+        temp.replace(path)
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="divergence-tracer")
+    commands = parser.add_subparsers(dest="command", required=True)
+    command = commands.add_parser("compare", help="compare a trusted workload across CPython environments")
+    command.add_argument("--before", required=True, help="path to the baseline environment's Python")
+    command.add_argument("--after", required=True, help="path to the upgraded environment's Python")
+    command.add_argument("--app-root", type=Path, required=True, help="application source and import root")
+    command.add_argument("--workload", required=True, help="importable module:callable with no arguments")
+    command.add_argument("--json", type=Path, help="write a versioned JSON report to this file")
+    command.add_argument("--timeout", type=float, default=30, help="seconds per worker (default 30)")
+    command.add_argument("--max-events", type=int, default=2048, help="maximum exits per trace (default 2048)")
+    args = parser.parse_args(argv)
+    if not args.app_root.is_dir():
+        command.error("--app-root must be an existing directory")
+    if not re.fullmatch(r"(?:[^\W\d]\w*\.)*[^\W\d]\w*:[^\W\d]\w*", args.workload):
+        command.error("--workload must have the form module:callable")
+    if not math.isfinite(args.timeout) or not 0 < args.timeout <= 600:
+        command.error("--timeout must be greater than 0 and no more than 600 seconds")
+    if not 1 <= args.max_events <= 10_000:
+        command.error("--max-events must be between 1 and 10000")
+
+    root = args.app_root.resolve()
+    runs = {}
+    with tempfile.TemporaryDirectory(prefix="divergence-tracer-") as scratch:
+        for label, python in (("before", args.before), ("after", args.after)):
+            modes = runs[label] = {}
+            for mode in ("plain", "traced"):
+                modes[mode] = run_worker(python, root, args.workload, mode, args.timeout, args.max_events,
+                                         Path(scratch) / f"{label}-{mode}.json")
+                if "error" in modes[mode]:
+                    break
+    report = compare(args.workload, runs)
+    describe(report)
+    if args.json is not None:
+        try:
+            write_report(args.json, report)
+        except OSError as exc:
+            print(f"Could not write report to {args.json}: {exc.strerror}", file=sys.stderr)
+            return EXIT_CODES["failed"]
+    return EXIT_CODES[report["status"]]
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

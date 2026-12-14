@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools==80.9.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dependency-divergence-tracer"
+version = "0.1.0"
+description = "Compare Python application behavior across two dependency environments"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[project.scripts]
+divergence-tracer = "divergence_tracer.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
