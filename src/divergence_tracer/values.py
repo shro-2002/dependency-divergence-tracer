@@ -105,7 +105,7 @@ def snapshot(value):
                     # NumPy 2 renamed the same boolean scalar class.
                     result["scalar_class"] = "bool" if name == "bool_" else name
                 return result
-        name = _TYPE_NAME(kind)[:120]
+        name = str.__str__(_TYPE_NAME(kind))[:120]
         if contains_surrogate(name):
             raise UnsupportedValue("unsupported value type with invalid metadata")
         raise UnsupportedValue(f"unsupported value type {name}")

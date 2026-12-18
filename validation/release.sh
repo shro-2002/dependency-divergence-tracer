@@ -21,7 +21,8 @@ unset PYTHONPATH PYTHONHOME PYTHONOPTIMIZE NPY_PROMOTION_STATE
 export PYTHONNOUSERSITE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 PROJ_NETWORK=OFF
 export C1_SOURCE_REVISION
 C1_SOURCE_REVISION=$(git rev-parse HEAD)
-if [[ -n $(git status --porcelain --untracked-files=normal) ]]; then
+checkout_status=$(git status --porcelain --untracked-files=normal)
+if [[ -n $checkout_status ]]; then
     echo "Release verification requires a clean source checkout" >&2
     exit 2
 fi

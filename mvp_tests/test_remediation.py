@@ -163,6 +163,31 @@ def run():
                          {"capture output", "capture exit"})
         self.assertTrue(all(side["parity"] is None for side in report["environments"].values()))
 
+    def test_code_location_labels_do_not_invoke_string_hooks(self):
+        process, report = self.compare(
+            """\
+class Label(str):
+    def __hash__(self):
+        raise AssertionError("unexpected location hashing")
+    def __len__(self):
+        raise AssertionError("unexpected location length inspection")
+    def __str__(self):
+        raise AssertionError("unexpected location conversion")
+def helper():
+    return 1
+def run():
+    return helper()
+for fn in (helper, run):
+    fn.__code__ = fn.__code__.replace(
+        co_filename=Label(fn.__code__.co_filename),
+        co_qualname=Label(fn.__code__.co_qualname),
+    )
+""",
+            before=sys.executable, after=sys.executable,
+        )
+        self.assertEqual(process.returncode, 0, process.stdout)
+        self.assertTrue(all(side["parity"] for side in report["environments"].values()))
+
     def test_genuine_suspended_results_still_report_synchronous_contract(self):
         for result in ("async_result()", "async_generator()", "generator()"):
             with self.subTest(result=result):

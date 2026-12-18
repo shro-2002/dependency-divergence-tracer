@@ -108,6 +108,19 @@ cmp "$source_dir/pyproject.toml" <(git show "$C1_SOURCE_REVISION:pyproject.toml"
 echo "export verified"
 exit 45
 """)
-        result = self.run_release()
+        checkout = self.scratch / "checkout"
+        runner = checkout / "validation" / "release.sh"
+        runner.parent.mkdir(parents=True)
+        shutil.copyfile(RUNNER, runner)
+        for filename in (".python-version", "pyproject.toml"):
+            shutil.copyfile(RUNNER.parents[1] / filename, checkout / filename)
+        for command in (
+            ["git", "init", "-q"], ["git", "add", "."],
+            ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+             "-c", "commit.gpgsign=false", "commit", "-qm", "Fixture"],
+        ):
+            subprocess.run(command, cwd=checkout, check=True, capture_output=True, timeout=10)
+
+        result = self.run_release(runner)
         self.assertEqual(result.returncode, 45, result.stdout + result.stderr)
         self.assertIn("export verified", result.stdout)

@@ -15,10 +15,11 @@ def failure(stage, error, scope):
     traceback = BaseException.__traceback__.__get__(error)
     while traceback is not None:
         code = traceback.tb_frame.f_code
-        path = scope.source(code.co_filename)
-        if (path is not None and len(path) + len(code.co_qualname) <= 1024
-                and not contains_surrogate(path) and not contains_surrogate(code.co_qualname)):
-            location = {"file": path, "line": traceback.tb_lineno, "function": code.co_qualname}
+        path = scope.source(str.__str__(code.co_filename))
+        name = str.__str__(code.co_qualname)
+        if (path is not None and len(path) + len(name) <= 1024
+                and not contains_surrogate(path) and not contains_surrogate(name)):
+            location = {"file": path, "line": traceback.tb_lineno, "function": name}
         traceback = traceback.tb_next
     return {"stage": stage, "location": location, **exception_type(error)}
 
