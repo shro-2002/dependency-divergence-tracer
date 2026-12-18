@@ -3,6 +3,7 @@
 import json
 from html import escape
 
+from .comparison import identity, same
 from .values import MAX_DEPTH, MAX_NODES, MAX_TEXT
 
 MAX_REPORT_BYTES = 16 * 1024 * 1024
@@ -131,7 +132,7 @@ class PreviewLimit(ValueError):
     """An imported snapshot exceeds the recorder's preview budget."""
 
 
-def snapshot_data(value):
+def snapshot_data(value, *, complete=False):
     """Project documented fields within a shared node and text budget."""
     nodes = MAX_NODES
     text = MAX_TEXT
@@ -159,6 +160,8 @@ def snapshot_data(value):
         result = {"type": kind}
         if kind in ("bool", "int", "float", "str"):
             scalar = value.get("value")
+            if complete and type(scalar) is not {"bool": bool, "int": int, "float": float, "str": str}[kind]:
+                return None
             if isinstance(scalar, str):
                 result["value"] = bounded_text(scalar)
             elif isinstance(scalar, int) and scalar.bit_length() > 256:
@@ -171,6 +174,13 @@ def snapshot_data(value):
                 if dtype_text < 0:
                     raise PreviewLimit
                 result["dtype"] = value["dtype"]
+            scalar_class = value.get("scalar_class")
+            if complete and kind == "numpy_scalar" and "scalar_class" in value and not (
+                isinstance(scalar_class, str) and len(scalar_class) <= 16
+            ):
+                return None
+            if kind == "numpy_scalar" and isinstance(scalar_class, str) and len(scalar_class) <= 16:
+                result["scalar_class"] = scalar_class
             for key, limit in (("shape", MAX_DEPTH), ("data", nodes)):
                 items = value.get(key)
                 if isinstance(items, list):
@@ -179,14 +189,28 @@ def snapshot_data(value):
                     if any(isinstance(item, int) and item.bit_length() > 64 for item in items):
                         raise PreviewLimit
                     result[key] = [item for item in items if isinstance(item, (int, float))]
+                    if complete and (
+                        len(result[key]) != len(items)
+                        or (key == "shape" and any(type(item) is not int or item < 0 for item in items))
+                    ):
+                        return None
+            if complete and not all(key in result for key in ("dtype", "shape", "data")):
+                return None
             nodes -= len(result.get("data", ()))
-        elif kind in ("tuple", "list") and isinstance(value.get("items"), list):
-            result["items"] = [visit(item, depth + 1) for item in value["items"]]
+        elif kind in ("tuple", "list"):
+            if isinstance(value.get("items"), list):
+                result["items"] = [visit(item, depth + 1) for item in value["items"]]
+            if complete and ("items" not in result or any(item is None for item in result["items"])):
+                return None
         elif kind == "dict":
+            if complete and not isinstance(value.get("items"), dict):
+                return None
             items = mapping(value.get("items"))
             if len(items) > nodes:
                 raise PreviewLimit
             result["items"] = {bounded_text(key): visit(items[key], depth + 1) for key in sorted(items)}
+            if complete and any(item is None for item in result["items"].values()):
+                return None
         return result
 
     return visit(value, 0)
@@ -205,6 +229,8 @@ def prepare_payload(value):
     if not snapshot or "type" not in snapshot:
         return '<p class="meta">No captured value available.</p>', None
     metadata = field("Type", code(snapshot["type"]))
+    if "scalar_class" in snapshot:
+        metadata += field("Scalar class", code(snapshot["scalar_class"]))
     if "dtype" in snapshot:
         metadata += field("Dtype", code(snapshot["dtype"]))
     if "shape" in snapshot:
@@ -343,6 +369,87 @@ def issues_sections(report, environments):
     return failure_section, f"<section><h2>Capture and comparison diagnostics</h2>{diagnostics}</section>"
 
 
+def observation_fields(payload, kind):
+    if "unsupported" in payload:
+        return None
+    if kind == "raise":
+        label = payload.get("exception")
+        if "snapshot" not in payload and isinstance(label, str) and label.strip():
+            return {"exception": label}
+        return None
+    if "exception" in payload:
+        return None
+    snapshot = snapshot_data(payload.get("snapshot"), complete=True)
+    return {"snapshot": snapshot} if snapshot is not None else None
+
+
+def has_exit_evidence(difference):
+    difference = mapping(difference)
+    index = difference.get("index")
+    if type(index) is not int or index < 0:
+        return False
+    events = []
+    for side in SIDES:
+        event = difference.get(side)
+        if event is None:
+            continue
+        event = mapping(event)
+        caller = event.get("caller")
+        if (not isinstance(event.get("file"), str) or not isinstance(event.get("function"), str)
+                or type(event.get("line")) is not int or type(event.get("definition_line")) is not int
+                or "caller" not in event
+                or event.get("kind") not in ("return", "raise") or not mapping(event.get("payload"))):
+            return False
+        if caller is not None and (not isinstance(caller, list) or len(caller) != 3
+                                   or not all(isinstance(label, str) for label in caller[:2])
+                                   or type(caller[2]) is not int):
+            return False
+        events.append(event)
+    kind = difference.get("kind")
+    if kind == "sequence":
+        return len(events) == 1 or (len(events) == 2 and identity(events[0]) != identity(events[1]))
+    if kind != "aligned_exit" or len(events) != 2 or identity(events[0]) != identity(events[1]):
+        return False
+    before, after = events
+    metadata_changed = before["line"] != after["line"] or before["kind"] != after["kind"]
+    observations = []
+    for event in events:
+        payload = event["payload"]
+        try:
+            fields = observation_fields(payload, event["kind"])
+        except PreviewLimit:
+            if metadata_changed:
+                continue
+            return False
+        if fields is None:
+            return False
+        observations.append(fields)
+    try:
+        return metadata_changed or not same(*observations)
+    except (ValueError, RecursionError):
+        return False
+
+
+def output_fields_conflict(changed, outputs):
+    if changed is None:
+        return False
+    if type(changed) is not bool:
+        return True
+    if any("unsupported" in mapping(outputs[side]) for side in SIDES):
+        return True
+    snapshots = [mapping(outputs[side]).get("snapshot") for side in SIDES]
+    if not all(isinstance(snapshot, dict) for snapshot in snapshots):
+        return False
+    try:
+        before, after = (snapshot_data(snapshot, complete=True) for snapshot in snapshots)
+        return before is None or after is None or changed != (not same(before, after))
+    except PreviewLimit:
+        # A claimed output result cannot be verified within the import budget.
+        return None
+    except (ValueError, RecursionError):
+        return True
+
+
 def render_report(report):
     validate_report(report)
     status = report["status"]
@@ -351,16 +458,65 @@ def render_report(report):
     environments = {side: mapping(entries.get(side)) for side in SIDES}
     failures, diagnostics = issues_sections(report, environments)
     changed = report.get("output_changed")
-    if changed is True:
+    outputs = {side: run(environments[side], "plain").get("output") for side in SIDES}
+    output_check = output_fields_conflict(changed, outputs)
+    output_conflict = output_check is True
+    output_unverified = output_check is None
+    difference = report.get("first_exit_difference")
+    has_difference = has_exit_evidence(difference)
+    has_failed_parity = any(environment.get("parity") is False for environment in environments.values())
+    has_trace_issues = any(
+        mapping(run(environment, "traced").get("trace")).get("issues")
+        for environment in environments.values()
+    )
+    has_worker_error = any(
+        "error" in run(environment, mode)
+        for environment in environments.values() for mode in ("plain", "traced")
+    )
+    incomplete_details = (
+        (status == "unchanged" and (changed is not False or "first_exit_difference" not in report))
+        or (status in ("unchanged", "changed") and output_unverified and not has_difference)
+    )
+    output_inconsistent = (
+        output_conflict or has_worker_error or (status == "unchanged" and changed is True)
+        or (status == "failed" and type(changed) is bool)
+    )
+    trace_conflict = has_failed_parity or has_trace_issues
+    exit_conflict = (
+        (difference is not None and not has_difference)
+        or (has_difference and (trace_conflict or has_worker_error or status in ("unchanged", "failed")))
+        or (status in ("changed", "unchanged") and trace_conflict)
+    )
+    inconsistent = (
+        exit_conflict or output_conflict
+        or (status != "failed" and has_worker_error)
+        or (status == "unchanged" and changed is True)
+        or (status == "changed" and changed is False and "first_exit_difference" in report and difference is None)
+        or (status == "failed" and type(changed) is bool)
+    )
+    notice = ""
+    exit_status = status
+    if inconsistent:
+        description = "The imported report contains conflicting comparison fields."
+        notice = '<p class="notice" role="alert"><strong>Inconsistent report.</strong> Verify the source JSON before relying on this outcome.</p>'
+    elif incomplete_details:
+        description = f"The source lists this comparison as {status}. Comparison details are incomplete."
+    if inconsistent or incomplete_details or "first_exit_difference" not in report:
+        exit_status = "incomplete"
+    if output_unverified:
+        output_text = "Output comparison unavailable within the preview budget."
+    elif output_inconsistent:
+        output_text = "Output comparison unavailable."
+    elif changed is True:
         output_text = "Captured workload output differed."
     elif changed is False:
         output_text = "Captured workload output matched."
     else:
         output_text = "Output comparison unavailable."
-    payloads = paired_payloads({side: run(environments[side], "plain").get("output") for side in SIDES})
+    payloads = paired_payloads(outputs)
     values = grid(card(side, payloads[side]) for side in SIDES)
     metadata = grid(card(side, environment_info(environments[side])) for side in SIDES)
-    exits = observed_exit(report.get("first_exit_difference"), status)
+    exits = observed_exit(None if exit_conflict else difference, exit_status)
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -378,7 +534,7 @@ def render_report(report):
 <p>Workload {code(report.get('workload'))}</p>
 <p class="status {status}">{title}</p>
 <p>{description}</p>
-<p class="notice"><strong>Sensitive data.</strong> Captured values and diagnostic paths may be sensitive. Review before sharing.</p>
+{notice}<p class="notice"><strong>Sensitive data.</strong> Captured values and diagnostic paths may be sensitive. Review before sharing.</p>
 </header>
 {failures}
 {exits}

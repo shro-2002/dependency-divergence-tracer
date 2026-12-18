@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 
-from .values import exception_type, observed
+from .values import contains_surrogate, exception_type, observed
 
 MAX_TRACE_BYTES = 2 * 1024 * 1024
 MAX_LOCATION_TEXT = 1024
@@ -51,7 +51,8 @@ def capture(scope, max_events):
         if stopped:
             return
         try:
-            path = scope.source(code.co_filename)
+            filename = code.co_filename
+            path = scope.source(filename if type(filename) is str else str.__str__(filename))
             if path is None:
                 return
             if len(trace["events"]) == max_events:
@@ -61,24 +62,44 @@ def capture(scope, max_events):
             if line is None:
                 stop("missing source line for a scoped exit")
                 return
+            name = code.co_qualname
+            if type(name) is not str:
+                name = str.__str__(name)
             caller = frame.f_back
             caller_site = None
             if caller is not None:
-                caller_path = scope.source(caller.f_code.co_filename)
+                caller_code = caller.f_code
+                caller_filename = caller_code.co_filename
+                if type(caller_filename) is not str:
+                    caller_filename = str.__str__(caller_filename)
+                caller_path = scope.source(caller_filename)
                 if caller_path is not None:
-                    caller_site = [caller_path, caller.f_code.co_qualname, caller.f_lineno]
-            location_text = len(path) + len(code.co_qualname)
+                    caller_name = caller_code.co_qualname
+                    if type(caller_name) is not str:
+                        caller_name = str.__str__(caller_name)
+                    caller_site = [caller_path, caller_name, caller.f_lineno]
+            location_text = len(path) + len(name)
             if caller_site is not None:
                 location_text += len(caller_site[0]) + len(caller_site[1])
             if location_text > MAX_LOCATION_TEXT:
                 stop("exit location exceeds capture limit")
                 return
             event = {
-                "file": path, "line": line, "function": code.co_qualname,
+                "file": path, "line": line, "function": name,
                 "definition_line": code.co_firstlineno, "caller": caller_site, "kind": kind,
                 "payload": exception_type(value) if kind == "raise" else observed(value),
             }
-            remaining_bytes -= len(_EVENT_SIZE_ENCODER.encode(event))
+            encoded = _EVENT_SIZE_ENCODER.encode(event)
+            # ASCII JSON always emits surrogate code points as lower-case escapes.
+            # Only events with a possible escape need a location text scan.
+            if r"\ud" in encoded and (
+                contains_surrogate(path) or contains_surrogate(name)
+                or (caller_site is not None and
+                    (contains_surrogate(caller_site[0]) or contains_surrogate(caller_site[1])))
+            ):
+                stop("exit location contains a surrogate code point")
+                return
+            remaining_bytes -= len(encoded)
             if remaining_bytes < 0:
                 stop("trace byte limit reached")
                 return

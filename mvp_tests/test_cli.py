@@ -300,7 +300,10 @@ class SpikeCliTests(unittest.TestCase):
         order = "<" if sys.byteorder == "little" else ">"
 
         def numpy(kind, dtype, shape, data):
-            return {"type": kind, "dtype": order + dtype, "shape": shape, "data": data}
+            result = {"type": kind, "dtype": order + dtype, "shape": shape, "data": data}
+            if kind == "numpy_scalar":
+                result["scalar_class"] = {"f4": "float32", "f8": "float64"}[dtype]
+            return result
 
         count64 = numpy("numpy_scalar", "f8", [], [16_777_217.0])
         count32 = numpy("numpy_scalar", "f4", [], [16_777_216.0])

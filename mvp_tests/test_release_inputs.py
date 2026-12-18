@@ -1,12 +1,13 @@
 """Guard the provenance and expected failures of release checks."""
 
+from copy import deepcopy
 import os
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
-from validation.verify_release import verify_geopandas_failure
+from validation.verify_release import verify_geopandas_control, verify_geopandas_failure
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -72,3 +73,45 @@ exit 47
 
         with self.assertRaisesRegex(AssertionError, "baseline GeoPandas worker"):
             verify_geopandas_failure(report)
+
+
+    def test_incomplete_geopandas_control_requires_both_expected_traces(self):
+        case = "reported_hex_control"
+        expected = {"type": "tuple", "items": [{"type": "bool", "value": False}]}
+        events = {
+            side: {
+                "file": f"{side}.py", "function": "run", "definition_line": 1, "caller": None,
+                "payload": {"unsupported": "unsupported value type GeoSeries"},
+            }
+            for side in ("before", "after")
+        }
+        report = {
+            "status": "incomplete", "output_changed": False,
+            "first_exit_difference": {"kind": "sequence", "index": 0, **events},
+            "environments": {
+                side: {"parity": True, "runs": {
+                    "plain": {"output": {"snapshot": expected}},
+                    "traced": {"trace": {"events": [event], "issues": []}},
+                }}
+                for side, event in events.items()
+            },
+        }
+        verify_geopandas_control(report, case)
+        for events_present, issues in (([], []), ([], ["no scoped Python exits captured"]),
+                                       ([{"payload": {"unsupported": "other"}}], [])):
+            report_copy = deepcopy(report)
+            report_copy["environments"]["before"]["runs"]["traced"]["trace"] = {
+                "events": events_present, "issues": issues,
+            }
+            with self.assertRaises(AssertionError):
+                verify_geopandas_control(report_copy, case)
+        invalid_difference = {"kind": "sequence", "index": 100, "before": None, "after": None}
+        for difference in (None, invalid_difference):
+            report["first_exit_difference"] = difference
+            with self.assertRaises(AssertionError):
+                verify_geopandas_control(report, case)
+        report["environments"]["after"]["runs"]["traced"]["trace"]["events"] = [events["before"]]
+        report["first_exit_difference"] = {"kind": "sequence", "index": 0, "before": events["before"],
+                                           "after": events["before"]}
+        with self.assertRaises(AssertionError):
+            verify_geopandas_control(report, case)

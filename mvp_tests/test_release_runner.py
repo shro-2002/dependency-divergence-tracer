@@ -1,6 +1,8 @@
 """Check release-runner preconditions without building or installing dependencies."""
 
 import os
+import shlex
+import shutil
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -27,9 +29,9 @@ class ReleaseRunnerTests(unittest.TestCase):
         script.write_text(f"#!/bin/bash\nset -eu\n{body}\n", encoding="utf-8")
         script.chmod(0o700)
 
-    def run_release(self):
+    def run_release(self, runner=RUNNER):
         return subprocess.run(
-            ["bash", str(RUNNER), str(self.artifacts)],
+            ["bash", str(runner), str(self.artifacts)],
             capture_output=True,
             text=True,
             env=self.env,
@@ -56,6 +58,8 @@ exec /bin/mkdir "$@"
 
     def test_unsets_python_optimization_before_tools_run(self):
         self.env["PYTHONOPTIMIZE"] = "1"
+        real_git = shlex.quote(shutil.which("git"))
+        self.stub("git", f'[[ $1 == status ]] && exit 0\nexec {real_git} "$@"')
         self.stub("uv", """
 printf 'PYTHONOPTIMIZE=%s\n' "${PYTHONOPTIMIZE-unset}"
 exit 45
@@ -65,3 +69,58 @@ exit 45
 
         self.assertEqual(result.returncode, 45, result.stdout + result.stderr)
         self.assertIn("PYTHONOPTIMIZE=unset", result.stdout)
+
+
+    def test_dirty_source_is_rejected_before_building(self):
+        real_git = shlex.quote(shutil.which("git"))
+        self.stub("git", f'''if [[ $1 == status ]]; then
+    echo " M pyproject.toml"
+    exit 0
+fi
+exec {real_git} "$@"''')
+        self.stub("uv", 'echo "unexpected uv invocation"; exit 45')
+
+        result = self.run_release()
+
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("requires a clean source checkout", result.stderr)
+        self.assertEqual(list(self.artifacts.iterdir()), [])
+
+
+    def test_git_status_error_stops_release_verification(self):
+        real_git = shlex.quote(shutil.which("git"))
+        self.stub("git", f'[[ $1 == status ]] && exit 128\nexec {real_git} "$@"')
+        self.stub("uv", '[[ $1 == --version ]] && exit 0; exit 45')
+
+        result = self.run_release()
+
+        self.assertNotEqual(result.returncode, 45, result.stdout + result.stderr)
+        self.assertEqual(list(self.artifacts.iterdir()), [])
+        self.assertEqual(result.returncode, 128, result.stdout + result.stderr)
+
+    def test_build_uses_a_fresh_export_of_the_recorded_commit(self):
+        self.stub("uv", """
+[[ $1 == --version ]] && exit 0
+source_dir=${!#}
+[[ "$source_dir" != "$PWD" && -f "$source_dir/pyproject.toml" ]] || exit 46
+[[ ! -d "$source_dir/build" ]] || exit 47
+cmp "$source_dir/pyproject.toml" <(git show "$C1_SOURCE_REVISION:pyproject.toml")
+echo "export verified"
+exit 45
+""")
+        checkout = self.scratch / "checkout"
+        runner = checkout / "validation" / "release.sh"
+        runner.parent.mkdir(parents=True)
+        shutil.copyfile(RUNNER, runner)
+        for filename in (".python-version", "pyproject.toml"):
+            shutil.copyfile(RUNNER.parents[1] / filename, checkout / filename)
+        for command in (
+            ["git", "init", "-q"], ["git", "add", "."],
+            ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+             "-c", "commit.gpgsign=false", "commit", "-qm", "Fixture"],
+        ):
+            subprocess.run(command, cwd=checkout, check=True, capture_output=True, timeout=10)
+
+        result = self.run_release(runner)
+        self.assertEqual(result.returncode, 45, result.stdout + result.stderr)
+        self.assertIn("export verified", result.stdout)

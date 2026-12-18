@@ -1,13 +1,13 @@
 """Run one trusted workload once, in the selected dependency environment."""
 
 import importlib
-import inspect
 import platform
 import sys
 from pathlib import Path
+from types import AsyncGeneratorType, CoroutineType, GeneratorType
 
 from .recording import Scope, capture
-from .values import canonical, exception_type, observed
+from .values import canonical, contains_surrogate, exception_type, observed
 
 
 def failure(stage, error, scope):
@@ -15,9 +15,11 @@ def failure(stage, error, scope):
     traceback = BaseException.__traceback__.__get__(error)
     while traceback is not None:
         code = traceback.tb_frame.f_code
-        path = scope.source(code.co_filename)
-        if path is not None and len(path) + len(code.co_qualname) <= 1024:
-            location = {"file": path, "line": traceback.tb_lineno, "function": code.co_qualname}
+        path = scope.source(str.__str__(code.co_filename))
+        name = str.__str__(code.co_qualname)
+        if (path is not None and len(path) + len(name) <= 1024
+                and not contains_surrogate(path) and not contains_surrogate(name)):
+            location = {"file": path, "line": traceback.tb_lineno, "function": name}
         traceback = traceback.tb_next
     return {"stage": stage, "location": location, **exception_type(error)}
 
@@ -50,7 +52,8 @@ def run(root, entry, traced, max_events):
     if "error" in result:
         return result
     value = result["value"]
-    if inspect.iscoroutine(value) or inspect.isasyncgen(value) or inspect.isgenerator(value):
+    kind = type(value)
+    if kind is CoroutineType or kind is AsyncGeneratorType or kind is GeneratorType:
         return {"error": {"stage": "execute workload", "message": "entry point must return synchronously"}}
     return {"output": observed(value), "trace": trace}
 

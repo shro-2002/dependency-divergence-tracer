@@ -34,6 +34,15 @@ PACKAGE_INIT = str(Path(__file__).resolve().with_name("__init__.py"))
 WORKER_RESULT_LIMIT = MAX_TRACE_BYTES + MAX_PAYLOAD + 65_536
 
 
+def unique_object(pairs):
+    result = {}
+    for name, value in pairs:
+        if name in result:
+            raise ValueError("duplicate JSON object member")
+        result[name] = value
+    return result
+
+
 def run_worker(python, root, entry, mode, timeout, max_events, destination):
     def error(stage, message):
         return {"error": {"stage": stage, "message": message}}
@@ -55,11 +64,11 @@ def run_worker(python, root, entry, mode, timeout, max_events, destination):
             raw = stream.read(WORKER_RESULT_LIMIT + 1)
         if len(raw) > WORKER_RESULT_LIMIT:
             return error("read worker result", "worker result exceeded the protocol size limit")
-        result = json.loads(raw)
+        result = json.loads(raw, object_pairs_hook=unique_object)
         if not isinstance(result, dict) or not {"error", "output"}.intersection(result):
             return error("read worker result", "unexpected worker result")
         return result
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return error("read worker result", "missing or invalid worker result; check the workload for early termination")
 
 

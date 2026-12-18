@@ -11,7 +11,7 @@ from pathlib import Path
 
 from divergence_tracer.comparison import compare
 from divergence_tracer.html_report import MAX_DIAGNOSTICS, MAX_REPORT_BYTES, MAX_VALUE_CHARS, render_report
-from divergence_tracer.values import snapshot
+from divergence_tracer.values import MAX_TEXT, snapshot
 
 
 def runs(before, after):
@@ -262,6 +262,213 @@ class ReportCommandTests(unittest.TestCase):
                 self.assertEqual(self.convert().returncode, 0)
                 self.assertEqual(self.destination.read_bytes(), html)
                 self.assertEqual(self.source.read_bytes(), current)
+
+    def test_imported_contradiction_gets_a_warning(self):
+        self.source.write_text('{"schema_version":1,"status":"unchanged","output_changed":true}')
+        outcome = self.convert()
+        self.assertEqual(outcome.returncode, 0, outcome.stderr)
+        document = Document(self.destination.read_text())
+        self.assertIn(("p", {"class": "notice", "role": "alert"}), document.elements)
+        self.assertIn("Inconsistent report", document.text)
+        self.assertNotIn("Supported output and recorded application exits matched", document.text)
+        self.assertNotIn("Recorded application exits matched", document.text)
+
+    def test_conflicting_exit_is_withheld_from_the_html(self):
+        for status in ("failed", "unchanged"):
+            with self.subTest(status=status):
+                self.source.write_text(json.dumps({
+                    "schema_version": 1, "status": status,
+                    "first_exit_difference": {
+                        "kind": "aligned_exit", "index": 0, "before": exit_event({"snapshot": snapshot(1)}),
+                        "after": exit_event({"snapshot": snapshot(2)}),
+                    },
+                }))
+                outcome = self.convert()
+                self.assertEqual(outcome.returncode, 0, outcome.stderr)
+                document = Document(self.destination.read_text())
+                self.assertIn("Inconsistent report", document.text)
+                self.assertIn("No comparable exit difference is available", document.text)
+                self.assertNotIn("First difference among comparable exits", document.text)
+
+    def test_exit_evidence_requires_observations_and_a_comparable_trace(self):
+        event = exit_event({"snapshot": snapshot(1)})
+        other = exit_event({"snapshot": snapshot(2)})
+        difference = {"kind": "aligned_exit", "index": 1, "before": event, "after": other}
+        for fields in (
+            {"first_exit_difference": {"kind": "aligned_exit"}},
+            {"first_exit_difference": {"kind": "sequence", "index": 1, "before": None, "after": None}},
+            {"environments": {"before": {"parity": False}}},
+            {"environments": {"before": {"runs": {"traced": {"trace": {"issues": ["event limit reached"]}}}}}},
+        ):
+            with self.subTest(fields=fields):
+                self.source.write_text(json.dumps({
+                    "schema_version": 1, "status": "incomplete", "output_changed": False,
+                    "first_exit_difference": difference, **fields,
+                }))
+                outcome = self.convert()
+                self.assertEqual(outcome.returncode, 0, outcome.stderr)
+                document = Document(self.destination.read_text())
+                self.assertIn("Inconsistent report", document.text)
+                self.assertIn("No comparable exit difference is available", document.text)
+                self.assertIn("Captured workload output matched", document.text)
+
+    def test_complete_status_requires_consistent_observations(self):
+        event = exit_event({"snapshot": snapshot(1)})
+        another_invocation = exit_event({"snapshot": snapshot(2)}, function="other")
+        different_value = exit_event({"snapshot": snapshot(2)})
+        for fields in (
+            {"status": "unchanged", "environments": {
+                "before": {"runs": {"traced": {"trace": {"issues": ["event limit reached"]}}}},
+            }},
+            {"status": "changed", "first_exit_difference": {
+                "kind": "aligned_exit", "index": 0, "before": event, "after": event,
+            }},
+            {"status": "changed", "first_exit_difference": {
+                "kind": "aligned_exit", "index": 0, "before": event, "after": another_invocation,
+            }},
+            {"status": "changed", "first_exit_difference": {
+                "kind": "sequence", "index": 0, "before": event, "after": different_value,
+            }},
+            {"status": "unchanged", "environments": compare("checks:run", runs(
+                {"snapshot": snapshot(1)}, {"snapshot": snapshot(2)},
+            ))["environments"]},
+        ):
+            with self.subTest(fields=fields):
+                self.source.write_text(json.dumps({
+                    "schema_version": 1, "output_changed": False, "first_exit_difference": None, **fields,
+                }))
+                outcome = self.convert()
+                self.assertEqual(outcome.returncode, 0, outcome.stderr)
+                document = Document(self.destination.read_text())
+                self.assertIn("Inconsistent report", document.text)
+                self.assertIn("No comparable exit difference is available", document.text)
+
+    def test_unknown_observation_fields_do_not_affect_evidence(self):
+        before = {"snapshot": snapshot([1])}
+        after = {"snapshot": snapshot([1])}
+        after["snapshot"]["items"][0]["annotation"] = "extra metadata"
+        observations = runs(before, after)
+        report = compare("checks:run", observations)
+        report.update(status="unchanged", output_changed=False)
+        document = Document(render_report(report))
+        self.assertIn("Captured workload output matched", document.text)
+        self.assertNotIn("Inconsistent report", document.text)
+
+        report["status"] = "changed"
+        report["first_exit_difference"] = {
+            "kind": "aligned_exit", "index": 0, "before": exit_event(before), "after": exit_event(after),
+        }
+        document = Document(render_report(report))
+        self.assertIn("Inconsistent report", document.text)
+        self.assertNotIn("First difference among comparable exits", document.text)
+
+    def test_conflicting_output_flag_preserves_independent_exit_evidence(self):
+        before, after = {"snapshot": snapshot(1)}, {"snapshot": snapshot(2)}
+        observations = runs(before, after)
+        observations["before"]["traced"]["trace"]["events"] = [exit_event(before)]
+        observations["after"]["traced"]["trace"]["events"] = [exit_event(after)]
+        report = compare("checks:run", observations)
+        report["output_changed"] = False
+        document = Document(render_report(report))
+        self.assertIn("Inconsistent report", document.text)
+        self.assertIn("Output comparison unavailable", document.text)
+        self.assertIn("First difference among comparable exits", document.text)
+
+    def test_imported_unsupported_output_conflicts_with_boolean_claim(self):
+        unsupported = {"unsupported": "unsupported value type Example"}
+        supported = {"snapshot": snapshot(1)}
+        mixed_claim = {**supported, **unsupported}
+        for changed, status in ((False, "unchanged"), (True, "changed")):
+            for before, after in (
+                (unsupported, unsupported),
+                (unsupported, supported),
+                (supported, unsupported),
+                (mixed_claim, supported),
+            ):
+                with self.subTest(changed=changed, before=before, after=after):
+                    report = compare("checks:run", runs(before, after))
+                    report.update(status=status, output_changed=changed, first_exit_difference=None)
+                    document = Document(render_report(report))
+                    self.assertIn("Inconsistent report", document.text)
+                    self.assertIn("Output comparison unavailable", document.text)
+                    self.assertNotIn("Captured workload output matched", document.text)
+                    self.assertNotIn("Captured workload output differed", document.text)
+
+    def test_summary_only_import_preserves_boolean_output_claim(self):
+        for changed, status, claim in (
+            (False, "unchanged", "Captured workload output matched"),
+            (True, "changed", "Captured workload output differed"),
+        ):
+            with self.subTest(status=status):
+                document = Document(render_report({
+                    "schema_version": 1, "status": status, "output_changed": changed,
+                    "first_exit_difference": None,
+                }))
+                self.assertIn(claim, document.text)
+                self.assertNotIn("Inconsistent report", document.text)
+
+    def test_values_over_preview_budget_do_not_establish_output_equality(self):
+        before = {"snapshot": {"type": "str", "value": "x" * (MAX_TEXT + 1)}}
+        after = {"snapshot": {"type": "str", "value": "y" * (MAX_TEXT + 1)}}
+        report = compare("checks:run", runs(before, after))
+        report.update(status="unchanged", output_changed=False)
+        document = Document(render_report(report))
+        self.assertIn("Output comparison unavailable within the preview budget", document.text)
+        self.assertNotIn("Captured workload output matched", document.text)
+        self.assertNotIn("Supported output and recorded application exits matched", document.text)
+
+    def test_exit_metadata_remains_comparable_when_payload_preview_is_too_large(self):
+        output = {"snapshot": snapshot(1)}
+        old = exit_event({"snapshot": {"type": "str", "value": "x" * (MAX_TEXT + 1)}})
+        afters = ({**old, "line": 8}, {**old, "kind": "raise", "payload": {"exception": "builtins.TypeError"}})
+        for after in afters:
+            with self.subTest(kind=after["kind"]):
+                observations = runs(output, output)
+                observations["before"]["traced"]["trace"]["events"] = [old]
+                observations["after"]["traced"]["trace"]["events"] = [after]
+                report = compare("checks:run", observations)
+                document = Document(render_report(report))
+                self.assertIn("First difference among comparable exits", document.text)
+                self.assertIn("Captured value exceeds the preview budget", document.text)
+                self.assertNotIn("Inconsistent report", document.text)
+
+    def test_changed_exit_metadata_does_not_validate_a_malformed_payload(self):
+        output = {"snapshot": snapshot(1)}
+        before = exit_event({"snapshot": {"type": "unrecognized", "value": 1}})
+        after = {**exit_event(output), "line": 8}
+        observations = runs(output, output)
+        observations["before"]["traced"]["trace"]["events"] = [before]
+        observations["after"]["traced"]["trace"]["events"] = [after]
+        document = Document(render_report(compare("checks:run", observations)))
+        self.assertIn("Inconsistent report", document.text)
+        self.assertNotIn("First difference among comparable exits", document.text)
+
+    def test_ambiguous_exception_payloads_cannot_establish_an_exit_difference(self):
+        output = {"snapshot": snapshot(1)}
+        after = exit_event({"exception": "builtins.TypeError"}, kind="raise")
+        for payload in (
+            {"exception": "", "snapshot": snapshot(1)},
+            {"exception": "", "snapshot": snapshot(2)},
+            {"exception": "builtins.IndexError", "snapshot": snapshot(1)},
+            {"snapshot": snapshot(1)},
+        ):
+            with self.subTest(payload=payload):
+                observations = runs(output, output)
+                observations["before"]["traced"]["trace"]["events"] = [exit_event(payload, kind="raise")]
+                observations["after"]["traced"]["trace"]["events"] = [after]
+                document = Document(render_report(compare("checks:run", observations)))
+                self.assertIn("Inconsistent report", document.text)
+                self.assertNotIn("First difference among comparable exits", document.text)
+
+    def test_partial_unchanged_report_does_not_infer_exit_equality(self):
+        for fields in ({}, {"output_changed": None, "first_exit_difference": None}):
+            with self.subTest(fields=fields):
+                self.source.write_text(json.dumps({"schema_version": 1, "status": "unchanged", **fields}))
+                outcome = self.convert()
+                self.assertEqual(outcome.returncode, 0, outcome.stderr)
+                document = Document(self.destination.read_text())
+                self.assertIn("Output comparison unavailable", document.text)
+                self.assertNotIn("Recorded application exits matched", document.text)
 
     def test_invalid_input_and_conflicting_paths_preserve_files(self):
         self.destination.write_text("existing")

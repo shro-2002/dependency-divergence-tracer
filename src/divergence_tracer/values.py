@@ -2,12 +2,19 @@
 
 import json
 import math
+import re
 import sys
+from types import ModuleType
 
 MAX_NODES = 256
 MAX_DEPTH = 8
 MAX_TEXT = 1024
 MAX_PAYLOAD = 16_384
+# The built-in descriptors bypass metaclass properties of the same name.
+_TYPE_NAME = type.__dict__["__name__"].__get__
+_TYPE_FLAGS = type.__dict__["__flags__"].__get__
+_HEAP_TYPE = 1 << 9  # CPython Py_TPFLAGS_HEAPTYPE
+_SURROGATE = re.compile(r"[\ud800-\udfff]")
 NUMPY_SCALARS = (
     "bool_", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64",
     "longlong", "ulonglong", "float16", "float32", "float64",
@@ -25,17 +32,27 @@ def canonical(value):
     return _CANONICAL_ENCODER.encode(value)
 
 
+def contains_surrogate(text):
+    return not text.isascii() and _SURROGATE.search(text) is not None
+
+
 def snapshot(value):
+    # A standalone built-in integer needs no container traversal. An integer
+    # up to 256 bits and its type tag fit within 128 canonical JSON bytes.
+    if (type(value) is int and MAX_NODES >= 1 and MAX_DEPTH >= 0
+            and MAX_PAYLOAD >= 128 and value.bit_length() <= 256):
+        return {"type": "int", "value": value}
+
     remaining = MAX_NODES
     remaining_text = MAX_TEXT
-    numpy = sys.modules.get("numpy")
-    numpy_types = () if numpy is None else tuple(vars(numpy).get(name) for name in NUMPY_SCALARS)
 
     def bounded_text(text):
         nonlocal remaining_text
         remaining_text -= len(text)
         if remaining_text < 0:
             raise UnsupportedValue("snapshot text limit exceeded")
+        if contains_surrogate(text):
+            raise UnsupportedValue("text contains a surrogate code point")
         return text
 
     def visit(item, depth):
@@ -67,11 +84,15 @@ def snapshot(value):
                 raise UnsupportedValue("dictionary exceeds node limit or has a non-string key")
             values = {bounded_text(key): visit(item[key], depth + 1) for key in sorted(item)}
             return {"type": "dict", "items": values}
-        if numpy is not None:
-            is_array = kind is vars(numpy).get("ndarray")
-            if is_array or any(kind is scalar for scalar in numpy_types):
+        numpy = sys.modules.get("numpy")
+        # An application may supply a proxy module or replace a NumPy alias
+        # with a Python class. Neither is a supported native NumPy value.
+        if type(numpy) is ModuleType and not _TYPE_FLAGS(kind) & _HEAP_TYPE:
+            namespace = numpy.__dict__
+            is_array = kind is namespace.get("ndarray")
+            if is_array or any(kind is namespace.get(name) for name in NUMPY_SCALARS):
                 dtype = item.dtype
-                if dtype.kind not in "biuf" or dtype.itemsize > 8:
+                if dtype.kind not in "biuf" or dtype.itemsize > 8 or dtype.metadata is not None:
                     raise UnsupportedValue("unsupported NumPy dtype")
                 if item.size > remaining or item.ndim > MAX_DEPTH:
                     raise UnsupportedValue("NumPy value exceeds snapshot size or rank limit")
@@ -79,14 +100,21 @@ def snapshot(value):
                 if dtype.kind == "f" and not all(math.isfinite(element) for element in data):
                     raise UnsupportedValue("non-finite NumPy float")
                 remaining -= len(data)
-                return {
+                result = {
                     "type": "ndarray" if is_array else "numpy_scalar",
                     "dtype": dtype.str,
                     "shape": list(item.shape),
                     "data": data,
                 }
-        name = type.__getattribute__(kind, "__name__")
-        raise UnsupportedValue(f"unsupported value type {name[:120]}")
+                if not is_array:
+                    name = _TYPE_NAME(kind)
+                    # NumPy 2 renamed the same boolean scalar class.
+                    result["scalar_class"] = "bool" if name == "bool_" else name
+                return result
+        name = str.__str__(_TYPE_NAME(kind))[:120]
+        if contains_surrogate(name):
+            raise UnsupportedValue("unsupported value type with invalid metadata")
+        raise UnsupportedValue(f"unsupported value type {name}")
 
     result = visit(value, 0)
     # These exact primitive types have fixed-size metadata and already passed
@@ -109,6 +137,7 @@ def exception_type(exception):
     cls = type(exception)
     module = type.__dict__["__module__"].__get__(cls)
     name = type.__dict__["__qualname__"].__get__(cls)
-    if type(module) is not str or len(module) + len(name) > 240:
+    if (type(module) is not str or type(name) is not str or len(module) + len(name) > 240
+            or contains_surrogate(module) or contains_surrogate(name)):
         return {"unsupported": "exception type has invalid or oversized metadata"}
     return {"exception": f"{module}.{name}"}
