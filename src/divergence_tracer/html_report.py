@@ -3,6 +3,7 @@
 import json
 from html import escape
 
+from .comparison import identity, same
 from .values import MAX_DEPTH, MAX_NODES, MAX_TEXT
 
 MAX_REPORT_BYTES = 16 * 1024 * 1024
@@ -353,18 +354,50 @@ def has_exit_evidence(difference):
     index = difference.get("index")
     if type(index) is not int or index < 0:
         return False
-    count = 0
+    events = []
     for side in SIDES:
         event = difference.get(side)
         if event is None:
             continue
         event = mapping(event)
+        caller = event.get("caller")
         if (not isinstance(event.get("file"), str) or not isinstance(event.get("function"), str)
-                or type(event.get("line")) is not int):
+                or type(event.get("line")) is not int or type(event.get("definition_line")) is not int
+                or "caller" not in event
+                or event.get("kind") not in ("return", "raise") or not mapping(event.get("payload"))):
             return False
-        count += 1
+        if caller is not None and (not isinstance(caller, list) or len(caller) != 3
+                                   or not all(isinstance(label, str) for label in caller[:2])
+                                   or type(caller[2]) is not int):
+            return False
+        events.append(event)
     kind = difference.get("kind")
-    return (kind == "aligned_exit" and count == 2) or (kind == "sequence" and count >= 1)
+    if kind == "sequence":
+        return len(events) == 1 or (len(events) == 2 and identity(events[0]) != identity(events[1]))
+    if kind != "aligned_exit" or len(events) != 2 or identity(events[0]) != identity(events[1]):
+        return False
+    before, after = events
+    if "unsupported" in before["payload"] or "unsupported" in after["payload"]:
+        return False
+    try:
+        return (before["line"] != after["line"] or before["kind"] != after["kind"]
+                or not same(before["payload"], after["payload"]))
+    except (ValueError, RecursionError):
+        return False
+
+
+def output_fields_conflict(changed, outputs):
+    if changed is None:
+        return False
+    if type(changed) is not bool:
+        return True
+    before, after = (mapping(outputs[side]).get("snapshot") for side in SIDES)
+    if isinstance(before, dict) and isinstance(after, dict):
+        try:
+            return changed != (not same(before, after))
+        except (ValueError, RecursionError):
+            return True
+    return False
 
 
 def render_report(report):
@@ -375,6 +408,8 @@ def render_report(report):
     environments = {side: mapping(entries.get(side)) for side in SIDES}
     failures, diagnostics = issues_sections(report, environments)
     changed = report.get("output_changed")
+    outputs = {side: run(environments[side], "plain").get("output") for side in SIDES}
+    output_conflict = output_fields_conflict(changed, outputs)
     difference = report.get("first_exit_difference")
     has_difference = has_exit_evidence(difference)
     has_failed_parity = any(environment.get("parity") is False for environment in environments.values())
@@ -390,17 +425,17 @@ def render_report(report):
         changed is not False or "first_exit_difference" not in report
     )
     output_inconsistent = (
-        has_worker_error or (status == "unchanged" and changed is True)
+        output_conflict or has_worker_error or (status == "unchanged" and changed is True)
         or (status == "failed" and type(changed) is bool)
     )
     inconsistent = (
-        (difference is not None and not has_difference)
+        output_conflict or (difference is not None and not has_difference)
         or (has_difference and (has_failed_parity or has_trace_issues))
         or (status != "failed" and has_worker_error)
         or (status == "unchanged" and (changed is True or has_difference))
         or (status == "changed" and changed is False and "first_exit_difference" in report and difference is None)
         or (status == "failed" and (type(changed) is bool or has_difference))
-        or (status in ("changed", "unchanged") and has_failed_parity)
+        or (status in ("changed", "unchanged") and (has_failed_parity or has_trace_issues))
     )
     notice = ""
     exit_status = status
@@ -419,7 +454,7 @@ def render_report(report):
         output_text = "Captured workload output matched."
     else:
         output_text = "Output comparison unavailable."
-    payloads = paired_payloads({side: run(environments[side], "plain").get("output") for side in SIDES})
+    payloads = paired_payloads(outputs)
     values = grid(card(side, payloads[side]) for side in SIDES)
     metadata = grid(card(side, environment_info(environments[side])) for side in SIDES)
     exits = observed_exit(None if inconsistent else difference, exit_status)
