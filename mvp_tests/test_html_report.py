@@ -292,7 +292,8 @@ class ReportCommandTests(unittest.TestCase):
 
     def test_exit_evidence_requires_observations_and_a_comparable_trace(self):
         event = exit_event({"snapshot": snapshot(1)})
-        difference = {"kind": "aligned_exit", "index": 1, "before": event, "after": event}
+        other = exit_event({"snapshot": snapshot(2)})
+        difference = {"kind": "aligned_exit", "index": 1, "before": event, "after": other}
         for fields in (
             {"first_exit_difference": {"kind": "aligned_exit"}},
             {"first_exit_difference": {"kind": "sequence", "index": 1, "before": None, "after": None}},
@@ -341,6 +342,37 @@ class ReportCommandTests(unittest.TestCase):
                 document = Document(self.destination.read_text())
                 self.assertIn("Inconsistent report", document.text)
                 self.assertIn("No comparable exit difference is available", document.text)
+
+    def test_unknown_observation_fields_do_not_affect_evidence(self):
+        before = {"snapshot": snapshot([1])}
+        after = {"snapshot": snapshot([1])}
+        after["snapshot"]["items"][0]["annotation"] = "extra metadata"
+        observations = runs(before, after)
+        report = compare("checks:run", observations)
+        report.update(status="unchanged", output_changed=False)
+        document = Document(render_report(report))
+        self.assertIn("Captured workload output matched", document.text)
+        self.assertNotIn("Inconsistent report", document.text)
+
+        report["status"] = "changed"
+        report["first_exit_difference"] = {
+            "kind": "aligned_exit", "index": 0, "before": exit_event(before), "after": exit_event(after),
+        }
+        document = Document(render_report(report))
+        self.assertIn("Inconsistent report", document.text)
+        self.assertNotIn("First difference among comparable exits", document.text)
+
+    def test_conflicting_output_flag_preserves_independent_exit_evidence(self):
+        before, after = {"snapshot": snapshot(1)}, {"snapshot": snapshot(2)}
+        observations = runs(before, after)
+        observations["before"]["traced"]["trace"]["events"] = [exit_event(before)]
+        observations["after"]["traced"]["trace"]["events"] = [exit_event(after)]
+        report = compare("checks:run", observations)
+        report["output_changed"] = False
+        document = Document(render_report(report))
+        self.assertIn("Inconsistent report", document.text)
+        self.assertIn("Output comparison unavailable", document.text)
+        self.assertIn("First difference among comparable exits", document.text)
 
     def test_partial_unchanged_report_does_not_infer_exit_equality(self):
         for fields in ({}, {"output_changed": None, "first_exit_difference": None}):
