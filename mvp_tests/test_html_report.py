@@ -399,6 +399,17 @@ class ReportCommandTests(unittest.TestCase):
                 self.assertIn("Captured value exceeds the preview budget", document.text)
                 self.assertNotIn("Inconsistent report", document.text)
 
+    def test_changed_exit_metadata_does_not_validate_a_malformed_payload(self):
+        output = {"snapshot": snapshot(1)}
+        before = exit_event({"snapshot": {"type": "unrecognized", "value": 1}})
+        after = {**exit_event(output), "line": 8}
+        observations = runs(output, output)
+        observations["before"]["traced"]["trace"]["events"] = [before]
+        observations["after"]["traced"]["trace"]["events"] = [after]
+        document = Document(render_report(compare("checks:run", observations)))
+        self.assertIn("Inconsistent report", document.text)
+        self.assertNotIn("First difference among comparable exits", document.text)
+
     def test_partial_unchanged_report_does_not_infer_exit_equality(self):
         for fields in ({}, {"output_changed": None, "first_exit_difference": None}):
             with self.subTest(fields=fields):
