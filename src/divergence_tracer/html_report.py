@@ -369,10 +369,16 @@ def issues_sections(report, environments):
     return failure_section, f"<section><h2>Capture and comparison diagnostics</h2>{diagnostics}</section>"
 
 
-def observation_fields(payload):
-    label = payload.get("exception")
-    if isinstance(label, str) and label:
-        return {"exception": label}
+def observation_fields(payload, kind):
+    if "unsupported" in payload:
+        return None
+    if kind == "raise":
+        label = payload.get("exception")
+        if "snapshot" not in payload and isinstance(label, str) and label.strip():
+            return {"exception": label}
+        return None
+    if "exception" in payload:
+        return None
     snapshot = snapshot_data(payload.get("snapshot"), complete=True)
     return {"snapshot": snapshot} if snapshot is not None else None
 
@@ -409,10 +415,8 @@ def has_exit_evidence(difference):
     observations = []
     for event in events:
         payload = event["payload"]
-        if "unsupported" in payload:
-            return False
         try:
-            fields = observation_fields(payload)
+            fields = observation_fields(payload, event["kind"])
         except PreviewLimit:
             if metadata_changed:
                 continue
