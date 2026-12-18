@@ -374,6 +374,39 @@ class ReportCommandTests(unittest.TestCase):
         self.assertIn("Output comparison unavailable", document.text)
         self.assertIn("First difference among comparable exits", document.text)
 
+    def test_imported_unsupported_output_conflicts_with_boolean_claim(self):
+        unsupported = {"unsupported": "unsupported value type Example"}
+        supported = {"snapshot": snapshot(1)}
+        mixed_claim = {**supported, **unsupported}
+        for changed, status in ((False, "unchanged"), (True, "changed")):
+            for before, after in (
+                (unsupported, unsupported),
+                (unsupported, supported),
+                (supported, unsupported),
+                (mixed_claim, supported),
+            ):
+                with self.subTest(changed=changed, before=before, after=after):
+                    report = compare("checks:run", runs(before, after))
+                    report.update(status=status, output_changed=changed, first_exit_difference=None)
+                    document = Document(render_report(report))
+                    self.assertIn("Inconsistent report", document.text)
+                    self.assertIn("Output comparison unavailable", document.text)
+                    self.assertNotIn("Captured workload output matched", document.text)
+                    self.assertNotIn("Captured workload output differed", document.text)
+
+    def test_summary_only_import_preserves_boolean_output_claim(self):
+        for changed, status, claim in (
+            (False, "unchanged", "Captured workload output matched"),
+            (True, "changed", "Captured workload output differed"),
+        ):
+            with self.subTest(status=status):
+                document = Document(render_report({
+                    "schema_version": 1, "status": status, "output_changed": changed,
+                    "first_exit_difference": None,
+                }))
+                self.assertIn(claim, document.text)
+                self.assertNotIn("Inconsistent report", document.text)
+
     def test_values_over_preview_budget_do_not_establish_output_equality(self):
         before = {"snapshot": {"type": "str", "value": "x" * (MAX_TEXT + 1)}}
         after = {"snapshot": {"type": "str", "value": "y" * (MAX_TEXT + 1)}}
