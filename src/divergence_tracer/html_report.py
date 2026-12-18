@@ -349,6 +349,14 @@ def issues_sections(report, environments):
     return failure_section, f"<section><h2>Capture and comparison diagnostics</h2>{diagnostics}</section>"
 
 
+def observation_fields(payload):
+    label = payload.get("exception")
+    if isinstance(label, str):
+        return {"exception": label}
+    snapshot = snapshot_data(payload.get("snapshot"))
+    return {"snapshot": snapshot} if snapshot is not None else None
+
+
 def has_exit_evidence(difference):
     difference = mapping(difference)
     index = difference.get("index")
@@ -380,9 +388,12 @@ def has_exit_evidence(difference):
     if "unsupported" in before["payload"] or "unsupported" in after["payload"]:
         return False
     try:
-        return (before["line"] != after["line"] or before["kind"] != after["kind"]
-                or not same(before["payload"], after["payload"]))
-    except (ValueError, RecursionError):
+        old = observation_fields(before["payload"])
+        new = observation_fields(after["payload"])
+        return old is not None and new is not None and (
+            before["line"] != after["line"] or before["kind"] != after["kind"] or not same(old, new)
+        )
+    except (ValueError, RecursionError, PreviewLimit):
         return False
 
 
@@ -391,13 +402,13 @@ def output_fields_conflict(changed, outputs):
         return False
     if type(changed) is not bool:
         return True
-    before, after = (mapping(outputs[side]).get("snapshot") for side in SIDES)
-    if isinstance(before, dict) and isinstance(after, dict):
-        try:
-            return changed != (not same(before, after))
-        except (ValueError, RecursionError):
-            return True
-    return False
+    try:
+        before, after = (snapshot_data(mapping(outputs[side]).get("snapshot")) for side in SIDES)
+        return before is not None and after is not None and changed != (not same(before, after))
+    except PreviewLimit:
+        return False
+    except (ValueError, RecursionError):
+        return True
 
 
 def render_report(report):
@@ -428,14 +439,18 @@ def render_report(report):
         output_conflict or has_worker_error or (status == "unchanged" and changed is True)
         or (status == "failed" and type(changed) is bool)
     )
+    trace_conflict = has_failed_parity or has_trace_issues
+    exit_conflict = (
+        (difference is not None and not has_difference)
+        or (has_difference and (trace_conflict or has_worker_error or status in ("unchanged", "failed")))
+        or (status in ("changed", "unchanged") and trace_conflict)
+    )
     inconsistent = (
-        output_conflict or (difference is not None and not has_difference)
-        or (has_difference and (has_failed_parity or has_trace_issues))
+        exit_conflict or output_conflict
         or (status != "failed" and has_worker_error)
-        or (status == "unchanged" and (changed is True or has_difference))
+        or (status == "unchanged" and changed is True)
         or (status == "changed" and changed is False and "first_exit_difference" in report and difference is None)
-        or (status == "failed" and (type(changed) is bool or has_difference))
-        or (status in ("changed", "unchanged") and (has_failed_parity or has_trace_issues))
+        or (status == "failed" and type(changed) is bool)
     )
     notice = ""
     exit_status = status
@@ -457,7 +472,7 @@ def render_report(report):
     payloads = paired_payloads(outputs)
     values = grid(card(side, payloads[side]) for side in SIDES)
     metadata = grid(card(side, environment_info(environments[side])) for side in SIDES)
-    exits = observed_exit(None if inconsistent else difference, exit_status)
+    exits = observed_exit(None if exit_conflict else difference, exit_status)
     return f"""<!doctype html>
 <html lang="en">
 <head>
