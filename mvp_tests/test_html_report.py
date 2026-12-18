@@ -273,6 +273,23 @@ class ReportCommandTests(unittest.TestCase):
         self.assertNotIn("Supported output and recorded application exits matched", document.text)
         self.assertNotIn("Recorded application exits matched", document.text)
 
+    def test_conflicting_exit_is_withheld_from_the_html(self):
+        for status in ("failed", "unchanged"):
+            with self.subTest(status=status):
+                self.source.write_text(json.dumps({
+                    "schema_version": 1, "status": status,
+                    "first_exit_difference": {
+                        "kind": "aligned_exit", "index": 0, "before": exit_event({"snapshot": snapshot(1)}),
+                        "after": exit_event({"snapshot": snapshot(2)}),
+                    },
+                }))
+                outcome = self.convert()
+                self.assertEqual(outcome.returncode, 0, outcome.stderr)
+                document = Document(self.destination.read_text())
+                self.assertIn("Inconsistent report", document.text)
+                self.assertIn("No comparable exit difference is available", document.text)
+                self.assertNotIn("First difference among comparable exits", document.text)
+
     def test_partial_unchanged_report_does_not_infer_exit_equality(self):
         for fields in ({}, {"output_changed": None, "first_exit_difference": None}):
             with self.subTest(fields=fields):
