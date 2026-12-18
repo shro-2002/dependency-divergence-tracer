@@ -392,7 +392,7 @@ def render_report(report):
     payloads = paired_payloads({side: run(environments[side], "plain").get("output") for side in SIDES})
     values = grid(card(side, payloads[side]) for side in SIDES)
     metadata = grid(card(side, environment_info(environments[side])) for side in SIDES)
-    exits = observed_exit(difference, exit_status)
+    exits = observed_exit(None if inconsistent else difference, exit_status)
     return f"""<!doctype html>
 <html lang="en">
 <head>
