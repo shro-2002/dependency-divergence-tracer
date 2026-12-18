@@ -274,12 +274,14 @@ class ReportCommandTests(unittest.TestCase):
         self.assertNotIn("Recorded application exits matched", document.text)
 
     def test_partial_unchanged_report_does_not_infer_exit_equality(self):
-        self.source.write_text('{"schema_version":1,"status":"unchanged"}')
-        outcome = self.convert()
-        self.assertEqual(outcome.returncode, 0, outcome.stderr)
-        document = Document(self.destination.read_text())
-        self.assertIn("Output comparison unavailable", document.text)
-        self.assertNotIn("Recorded application exits matched", document.text)
+        for fields in ({}, {"output_changed": None, "first_exit_difference": None}):
+            with self.subTest(fields=fields):
+                self.source.write_text(json.dumps({"schema_version": 1, "status": "unchanged", **fields}))
+                outcome = self.convert()
+                self.assertEqual(outcome.returncode, 0, outcome.stderr)
+                document = Document(self.destination.read_text())
+                self.assertIn("Output comparison unavailable", document.text)
+                self.assertNotIn("Recorded application exits matched", document.text)
 
     def test_invalid_input_and_conflicting_paths_preserve_files(self):
         self.destination.write_text("existing")

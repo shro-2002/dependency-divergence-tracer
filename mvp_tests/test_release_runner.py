@@ -85,3 +85,18 @@ exec {real_git} "$@"''')
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn("requires a clean source checkout", result.stderr)
         self.assertEqual(list(self.artifacts.iterdir()), [])
+
+
+    def test_build_uses_a_fresh_export_of_the_recorded_commit(self):
+        self.stub("uv", """
+[[ $1 == --version ]] && exit 0
+source_dir=${!#}
+[[ "$source_dir" != "$PWD" && -f "$source_dir/pyproject.toml" ]] || exit 46
+[[ ! -d "$source_dir/build" ]] || exit 47
+cmp "$source_dir/pyproject.toml" <(git show "$C1_SOURCE_REVISION:pyproject.toml")
+echo "export verified"
+exit 45
+""")
+        result = self.run_release()
+        self.assertEqual(result.returncode, 45, result.stdout + result.stderr)
+        self.assertIn("export verified", result.stdout)

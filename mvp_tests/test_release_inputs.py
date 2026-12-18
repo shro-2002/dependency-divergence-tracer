@@ -79,7 +79,10 @@ exit 47
         case = "reported_hex_control"
         expected = {"type": "tuple", "items": [{"type": "bool", "value": False}]}
         events = {
-            side: {"file": f"{side}.py", "payload": {"unsupported": "unsupported value type GeoSeries"}}
+            side: {
+                "file": f"{side}.py", "function": "run", "definition_line": 1, "caller": None,
+                "payload": {"unsupported": "unsupported value type GeoSeries"},
+            }
             for side in ("before", "after")
         }
         report = {
@@ -102,6 +105,13 @@ exit 47
             }
             with self.assertRaises(AssertionError):
                 verify_geopandas_control(report_copy, case)
-        report["first_exit_difference"] = None
+        invalid_difference = {"kind": "sequence", "index": 100, "before": None, "after": None}
+        for difference in (None, invalid_difference):
+            report["first_exit_difference"] = difference
+            with self.assertRaises(AssertionError):
+                verify_geopandas_control(report, case)
+        report["environments"]["after"]["runs"]["traced"]["trace"]["events"] = [events["before"]]
+        report["first_exit_difference"] = {"kind": "sequence", "index": 0, "before": events["before"],
+                                           "after": events["before"]}
         with self.assertRaises(AssertionError):
             verify_geopandas_control(report, case)
