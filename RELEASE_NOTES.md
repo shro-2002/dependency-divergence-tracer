@@ -1,28 +1,37 @@
-# 0.1.1rc3
+# 0.1.1
 
-This candidate replaces the proposed 0.1.1 build. The final patch version remains 0.1.1 after approval.
-
-- Preserve supported Unicode code points and dictionary keys. Capture reports surrogate-bearing text as incomplete and rejects duplicate JSON names in worker results.
-- Distinguish NumPy scalar classes with the optional schema v1 `scalar_class` field. Older reports remain readable. Compare exit codes are unchanged.
-- Inspect unsupported object types without invoking their metadata hooks. Unsupported values produce incomplete capture. Running Python code still requires a trusted workload and trusted environments.
-- Flag contradictory imported reports, verify expected GeoPandas trace evidence and pin patched build and validation wheels.
+- Preserve Unicode code points and dictionary keys in supported values. Report surrogate-bearing text as incomplete and reject duplicate JSON names when decoding worker results.
+- Record NumPy scalar class identity in the optional schema v1 `scalar_class` field. Older reports remain readable. Comparison exit codes are unchanged.
+- Identify unsupported types without invoking their application metadata hooks. Use trusted Python environments and synchronous workloads.
+- Warn about contradictory imported report evidence and withhold unsupported exit claims. Verify scoped GeoPandas trace evidence in the release replay.
+- Use patched, hash-pinned build and validation wheels. The tracer wheel declares zero runtime dependencies.
+- Snapshot bounded, exact built-in integer returns before setting up recursive traversal. The same capture bounds and typed representation apply. The paired Ubuntu measurements and limits are in the [performance notes](README.md#performance).
 
 ## Install or rebuild the wheel
 
-From the directory containing the candidate wheel and checksum, run these commands.
+Use the final wheel and its companion `SHA256SUMS` and `BUILD.txt` from the same distribution directory. Verify the checksum and confirm that the build record names the intended final source revision.
 
 ```sh
 shasum -a 256 -c SHA256SUMS
 uv venv --python 3.12.13 .venv-tracer
-uv pip install --python .venv-tracer/bin/python --no-deps dependency_divergence_tracer-0.1.1rc3-py3-none-any.whl
+uv pip install --python .venv-tracer/bin/python --no-deps ./dependency_divergence_tracer-0.1.1-py3-none-any.whl
 .venv-tracer/bin/divergence-tracer --help
 ```
 
-To rebuild from its exact clean checkout, use CPython 3.12.13 and the uv pin in `.github/uv.txt`, then run `bash validation/release.sh NEW_ARTIFACT_DIRECTORY`. The runner derives the build epoch from the commit and records the wheel checksum and build metadata.
+To rebuild, check out the revision recorded in `BUILD.txt` in a clean Git clone. Use CPython 3.12.13 and the uv pin in [`.github/uv.txt`](.github/uv.txt), then run `bash validation/release.sh NEW_ARTIFACT_DIRECTORY`. The runner derives the build epoch from the commit and records the wheel checksum and build metadata.
 
-## Historical releases
+## Historical candidates
 
-### 0.1.1 proposed
+### 0.1.1rc3
+
+The archived M7 candidate and M7.2 optimization both use version 0.1.1rc3. Keep their distributions separate and verify each original checksum.
+
+| Candidate | Source revision | Wheel SHA-256 |
+|---|---|---|
+| M7 | `8fb033a2e32d53499376ae390ddce20585f40e4c` | `17d6614aeaa341badf0eb061418f910c59cf7fe0e551b589441d869f8b4cce74` |
+| M7.2 | `1b538bb8b6b711e94c0840f35ef177ef6b37e316` | `5673bfff21645875e04075a30423f3a8a5af10557e696cfb2c2f5e13ec548d4b` |
+
+### Earlier unpublished 0.1.1 proposal
 
 Proposed release of the CPython 3.12 CLI. Changes since the earlier candidate include the reviewed offline HTML report, lower capture overhead on supported values, and a developer guide with a hosted dependency-upgrade example. Schema v1 and the four comparison exit codes remain the report contract.
 
@@ -30,7 +39,7 @@ The hosted example observed a NumPy precision change after both ordinary test su
 
 ## Install or rebuild the historical 0.1.1 wheel
 
-Obtain the proposed wheel and its accompanying `SHA256SUMS` and `BUILD.txt` from the release owner. From the artifact directory, verify before installing.
+The archived proposal at `150f2a989731fa3c5ed987b06dfd7a8d88d1d472` uses the same wheel filename as the final build. Identify it by its revision and archived SHA-256 `e5636d0d13bcc2d67c289a4230d6c2b7f1eb5bfe6da900c3fbd1656bac3b193f`. Obtain the proposed wheel and its accompanying `SHA256SUMS` and `BUILD.txt` from the release owner. From the artifact directory, verify before installing.
 
 ```sh
 shasum -a 256 -c SHA256SUMS

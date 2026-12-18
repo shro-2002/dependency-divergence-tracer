@@ -4,7 +4,7 @@ Compare a deterministic Python workload before and after a dependency upgrade. T
 
 ## Quickstart
 
-From a checkout, install [uv 0.13.4 or later](https://docs.astral.sh/uv/getting-started/installation/) and create three CPython 3.12.13 environments. The first hosts the tracer and the other two host the same example application with different NumPy pins.
+From a checkout, install [uv](https://docs.astral.sh/uv/getting-started/installation/) and create three CPython 3.12.13 environments. Release validation uses uv 0.13.4, pinned with wheel hashes in [`.github/uv.txt`](.github/uv.txt). The tracer has zero runtime dependencies. Building it from source uses the pinned setuptools backend. Only the application environments need NumPy. The demo installs NumPy 1.26.4 before the upgrade and 2.0.2 after it from the supplied hash-pinned files. Use a platform for which those files list a compatible wheel.
 
 ```sh
 uv venv --python 3.12.13 .venv-tracer
@@ -75,7 +75,15 @@ The renderer accepts up to 16 MiB of JSON and shortens long values and diagnosti
 
 ## Performance
 
-Use a small workload that exercises the dependency calls you care about. A comparison runs up to four fresh workers. In the integrated rc2 Ubuntu 24.04 sample (CPython 3.12.13, 15 pairs), monitoring added a median 15.40 ms for 1,500 scalar calls and missed the 15 ms screen. The same benchmark passed on macOS arm64. Cheap Python calls can incur high relative overhead. The benchmark measures worker capture after imports and excludes process launch, dependency setup and report rendering. [Budgets and method](validation/PERFORMANCE.md) · [Hosted sample](https://github.com/shro-2002/divergence-tracer/actions/runs/49344946390/attempts/1)
+Use a small, deterministic workload that exercises the dependency calls you care about. Each comparison runs up to four fresh workers. The benchmark measures paired added capture time after imports and excludes process launch, dependency setup and report rendering.
+
+The audited M7.2 candidate measured standalone scalar medians of 4.737 ms on macOS arm64 and 13.310 and 13.753 ms on two shared Ubuntu 24.04 AMD EPYC 7763 runners using CPython 3.12.13. In a separate interleaved comparison on those runners, the optimized wheel measured 13.344 and 13.743 ms for 1,500 scalar calls, 13.742 and 14.119 ms for 512 JSON records, and 2.958 and 2.809 ms for 48 NumPy solves. The scalar and JSON budgets are 15 ms each. The solver budgets are 5 ms and 35% relative overhead.
+
+CPU model and shared-host load can affect the measurements. Earlier candidate runs exceeded the scalar budget, and the two optimized Ubuntu samples leave limited headroom for both scalar and JSON workloads. Cheap Python calls can incur substantial relative overhead. Other hardware classes, contention levels and application workloads will need their own measurements. Use these figures for bounded offline verification. [Budgets and method](validation/PERFORMANCE.md)
+
+## Comparison with other tools
+
+In a seven-fixture evaluation, Divergence Tracer localized the NumPy promotion change at an application exit. On that fixture, upgrade-anything 0.1.0 had no eligible call replay and the BBCFixer Python recorder at `4ec1f10` recorded no boundary calls. Upgrade-anything also detected the pandas inferred-dtype drift. Both other tools surfaced the failing GeoPandas test. The evaluation exercised selected recorder and gate components, used different GeoPandas installations to suit each tool's scope, and did not measure comparable overhead or full managed upgrade and repair workflows.
 
 ## Reproduce the tests
 
