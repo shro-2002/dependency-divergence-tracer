@@ -435,6 +435,8 @@ def output_fields_conflict(changed, outputs):
         return False
     if type(changed) is not bool:
         return True
+    if any("unsupported" in mapping(outputs[side]) for side in SIDES):
+        return True
     snapshots = [mapping(outputs[side]).get("snapshot") for side in SIDES]
     if not all(isinstance(snapshot, dict) for snapshot in snapshots):
         return False
