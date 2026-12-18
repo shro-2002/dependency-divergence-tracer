@@ -348,6 +348,25 @@ def issues_sections(report, environments):
     return failure_section, f"<section><h2>Capture and comparison diagnostics</h2>{diagnostics}</section>"
 
 
+def has_exit_evidence(difference):
+    difference = mapping(difference)
+    index = difference.get("index")
+    if type(index) is not int or index < 0:
+        return False
+    count = 0
+    for side in SIDES:
+        event = difference.get(side)
+        if event is None:
+            continue
+        event = mapping(event)
+        if (not isinstance(event.get("file"), str) or not isinstance(event.get("function"), str)
+                or type(event.get("line")) is not int):
+            return False
+        count += 1
+    kind = difference.get("kind")
+    return (kind == "aligned_exit" and count == 2) or (kind == "sequence" and count >= 1)
+
+
 def render_report(report):
     validate_report(report)
     status = report["status"]
@@ -357,8 +376,12 @@ def render_report(report):
     failures, diagnostics = issues_sections(report, environments)
     changed = report.get("output_changed")
     difference = report.get("first_exit_difference")
-    has_difference = mapping(difference).get("kind") in ("aligned_exit", "sequence")
+    has_difference = has_exit_evidence(difference)
     has_failed_parity = any(environment.get("parity") is False for environment in environments.values())
+    has_trace_issues = any(
+        mapping(run(environment, "traced").get("trace")).get("issues")
+        for environment in environments.values()
+    )
     has_worker_error = any(
         "error" in run(environment, mode)
         for environment in environments.values() for mode in ("plain", "traced")
@@ -366,8 +389,13 @@ def render_report(report):
     incomplete_unchanged = status == "unchanged" and (
         changed is not False or "first_exit_difference" not in report
     )
+    output_inconsistent = (
+        has_worker_error or (status == "unchanged" and changed is True)
+        or (status == "failed" and type(changed) is bool)
+    )
     inconsistent = (
         (difference is not None and not has_difference)
+        or (has_difference and (has_failed_parity or has_trace_issues))
         or (status != "failed" and has_worker_error)
         or (status == "unchanged" and (changed is True or has_difference))
         or (status == "changed" and changed is False and "first_exit_difference" in report and difference is None)
@@ -383,7 +411,9 @@ def render_report(report):
         description = "The source lists this comparison as unchanged. Comparison details are incomplete."
     if inconsistent or incomplete_unchanged or "first_exit_difference" not in report:
         exit_status = "incomplete"
-    if changed is True:
+    if output_inconsistent:
+        output_text = "Output comparison unavailable."
+    elif changed is True:
         output_text = "Captured workload output differed."
     elif changed is False:
         output_text = "Captured workload output matched."

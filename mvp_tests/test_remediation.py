@@ -20,6 +20,7 @@ class RemediationTests(unittest.TestCase):
             self.assertFalse((root / "observer-calls.txt").exists())
             return result
 
+    @unittest.skipUnless(BEFORE and AFTER, "requires the pinned NumPy environments")
     def test_surrogate_values_and_keys_are_incomplete_on_the_wire(self):
         for expression in (
             r'"\U0001f600" if old else "\ud83d\ude00"',
@@ -47,6 +48,7 @@ class RemediationTests(unittest.TestCase):
         self.assertEqual([item["value"] for item in items["😀"]["items"]],
                          ["é", "e\u0301", r"\ud83d\ude00"])
 
+    @unittest.skipUnless(BEFORE and AFTER, "requires the pinned NumPy environments")
     def test_normalization_differences_remain_observable(self):
         process, report = self.compare(
             "import numpy as np\n"
@@ -55,6 +57,7 @@ class RemediationTests(unittest.TestCase):
         self.assertEqual(process.returncode, 1, process.stdout)
         self.assertIs(report["output_changed"], True)
 
+    @unittest.skipUnless(BEFORE and AFTER, "requires the pinned NumPy environments")
     def test_dictionary_order_does_not_affect_equality(self):
         process, report = self.compare(
             'import numpy as np\n'
@@ -73,6 +76,7 @@ class RemediationTests(unittest.TestCase):
                 result = run_worker(sys.executable, root, "workload:run", "plain", 1, 10, result_file)
         self.assertEqual(result["error"]["stage"], "read worker result")
 
+    @unittest.skipUnless(BEFORE and AFTER, "requires the pinned NumPy environments")
     def test_equal_width_numpy_scalars_retain_class_identity(self):
         source = ("import numpy as np\n"
                   'def run(): return {"nested": [(np.int64 if np.__version__ == "1.26.4" '
@@ -90,11 +94,13 @@ class RemediationTests(unittest.TestCase):
                 self.assertEqual(snapshots[0]["dtype"], snapshots[1]["dtype"])
                 self.assertEqual(snapshots[0]["scalar_class"] != snapshots[1]["scalar_class"], bool(status))
 
+    @unittest.skipUnless(BEFORE and AFTER, "requires the pinned NumPy environments")
     def test_numpy_boolean_alias_remains_equal_across_versions(self):
         process, report = self.compare("import numpy as np\ndef run(): return np.bool_(True)")
         self.assertEqual(process.returncode, 0, process.stdout)
         self.assertIs(report["output_changed"], False)
 
+    @unittest.skipUnless(BEFORE and AFTER, "requires the pinned NumPy environments")
     def test_numpy_dtype_metadata_is_unsupported(self):
         process, report = self.compare(
             'import numpy as np\ndef run(): return np.array([42], dtype=np.dtype("i8", metadata={"unit": "m"}))'
@@ -102,6 +108,7 @@ class RemediationTests(unittest.TestCase):
         self.assertEqual(process.returncode, 3, process.stdout)
         self.assertIsNone(report["output_changed"])
 
+    @unittest.skipUnless(BEFORE and AFTER, "requires the pinned NumPy environments")
     def test_python_and_numpy_scalars_remain_distinct(self):
         for expression in ("42", "np.int32(42)", "np.int64(43)"):
             with self.subTest(expression=expression):
