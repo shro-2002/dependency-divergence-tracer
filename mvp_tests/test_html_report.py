@@ -11,7 +11,7 @@ from pathlib import Path
 
 from divergence_tracer.comparison import compare
 from divergence_tracer.html_report import MAX_DIAGNOSTICS, MAX_REPORT_BYTES, MAX_VALUE_CHARS, render_report
-from divergence_tracer.values import snapshot
+from divergence_tracer.values import MAX_TEXT, snapshot
 
 
 def runs(before, after):
@@ -373,6 +373,31 @@ class ReportCommandTests(unittest.TestCase):
         self.assertIn("Inconsistent report", document.text)
         self.assertIn("Output comparison unavailable", document.text)
         self.assertIn("First difference among comparable exits", document.text)
+
+    def test_values_over_preview_budget_do_not_establish_output_equality(self):
+        before = {"snapshot": {"type": "str", "value": "x" * (MAX_TEXT + 1)}}
+        after = {"snapshot": {"type": "str", "value": "y" * (MAX_TEXT + 1)}}
+        report = compare("checks:run", runs(before, after))
+        report.update(status="unchanged", output_changed=False)
+        document = Document(render_report(report))
+        self.assertIn("Output comparison unavailable within the preview budget", document.text)
+        self.assertNotIn("Captured workload output matched", document.text)
+        self.assertNotIn("Supported output and recorded application exits matched", document.text)
+
+    def test_exit_metadata_remains_comparable_when_payload_preview_is_too_large(self):
+        output = {"snapshot": snapshot(1)}
+        old = exit_event({"snapshot": {"type": "str", "value": "x" * (MAX_TEXT + 1)}})
+        afters = ({**old, "line": 8}, {**old, "kind": "raise", "payload": {"exception": "builtins.TypeError"}})
+        for after in afters:
+            with self.subTest(kind=after["kind"]):
+                observations = runs(output, output)
+                observations["before"]["traced"]["trace"]["events"] = [old]
+                observations["after"]["traced"]["trace"]["events"] = [after]
+                report = compare("checks:run", observations)
+                document = Document(render_report(report))
+                self.assertIn("First difference among comparable exits", document.text)
+                self.assertIn("Captured value exceeds the preview budget", document.text)
+                self.assertNotIn("Inconsistent report", document.text)
 
     def test_partial_unchanged_report_does_not_infer_exit_equality(self):
         for fields in ({}, {"output_changed": None, "first_exit_difference": None}):
