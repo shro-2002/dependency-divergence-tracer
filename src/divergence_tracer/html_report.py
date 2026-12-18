@@ -132,7 +132,7 @@ class PreviewLimit(ValueError):
     """An imported snapshot exceeds the recorder's preview budget."""
 
 
-def snapshot_data(value):
+def snapshot_data(value, *, complete=False):
     """Project documented fields within a shared node and text budget."""
     nodes = MAX_NODES
     text = MAX_TEXT
@@ -160,6 +160,8 @@ def snapshot_data(value):
         result = {"type": kind}
         if kind in ("bool", "int", "float", "str"):
             scalar = value.get("value")
+            if complete and type(scalar) is not {"bool": bool, "int": int, "float": float, "str": str}[kind]:
+                return None
             if isinstance(scalar, str):
                 result["value"] = bounded_text(scalar)
             elif isinstance(scalar, int) and scalar.bit_length() > 256:
@@ -173,6 +175,10 @@ def snapshot_data(value):
                     raise PreviewLimit
                 result["dtype"] = value["dtype"]
             scalar_class = value.get("scalar_class")
+            if complete and kind == "numpy_scalar" and "scalar_class" in value and not (
+                isinstance(scalar_class, str) and len(scalar_class) <= 16
+            ):
+                return None
             if kind == "numpy_scalar" and isinstance(scalar_class, str) and len(scalar_class) <= 16:
                 result["scalar_class"] = scalar_class
             for key, limit in (("shape", MAX_DEPTH), ("data", nodes)):
@@ -183,14 +189,28 @@ def snapshot_data(value):
                     if any(isinstance(item, int) and item.bit_length() > 64 for item in items):
                         raise PreviewLimit
                     result[key] = [item for item in items if isinstance(item, (int, float))]
+                    if complete and (
+                        len(result[key]) != len(items)
+                        or (key == "shape" and any(type(item) is not int or item < 0 for item in items))
+                    ):
+                        return None
+            if complete and not all(key in result for key in ("dtype", "shape", "data")):
+                return None
             nodes -= len(result.get("data", ()))
-        elif kind in ("tuple", "list") and isinstance(value.get("items"), list):
-            result["items"] = [visit(item, depth + 1) for item in value["items"]]
+        elif kind in ("tuple", "list"):
+            if isinstance(value.get("items"), list):
+                result["items"] = [visit(item, depth + 1) for item in value["items"]]
+            if complete and ("items" not in result or any(item is None for item in result["items"])):
+                return None
         elif kind == "dict":
+            if complete and not isinstance(value.get("items"), dict):
+                return None
             items = mapping(value.get("items"))
             if len(items) > nodes:
                 raise PreviewLimit
             result["items"] = {bounded_text(key): visit(items[key], depth + 1) for key in sorted(items)}
+            if complete and any(item is None for item in result["items"].values()):
+                return None
         return result
 
     return visit(value, 0)
@@ -351,9 +371,9 @@ def issues_sections(report, environments):
 
 def observation_fields(payload):
     label = payload.get("exception")
-    if isinstance(label, str):
+    if isinstance(label, str) and label:
         return {"exception": label}
-    snapshot = snapshot_data(payload.get("snapshot"))
+    snapshot = snapshot_data(payload.get("snapshot"), complete=True)
     return {"snapshot": snapshot} if snapshot is not None else None
 
 
@@ -385,17 +405,24 @@ def has_exit_evidence(difference):
     if kind != "aligned_exit" or len(events) != 2 or identity(events[0]) != identity(events[1]):
         return False
     before, after = events
-    payloads = (before["payload"], after["payload"])
-    if any("unsupported" in payload or
-           not (isinstance(payload.get("exception"), str) or isinstance(payload.get("snapshot"), dict))
-           for payload in payloads):
-        return False
-    if before["line"] != after["line"] or before["kind"] != after["kind"]:
-        return True
+    metadata_changed = before["line"] != after["line"] or before["kind"] != after["kind"]
+    observations = []
+    for event in events:
+        payload = event["payload"]
+        if "unsupported" in payload:
+            return False
+        try:
+            fields = observation_fields(payload)
+        except PreviewLimit:
+            if metadata_changed:
+                continue
+            return False
+        if fields is None:
+            return False
+        observations.append(fields)
     try:
-        old, new = (observation_fields(payload) for payload in payloads)
-        return old is not None and new is not None and not same(old, new)
-    except (ValueError, RecursionError, PreviewLimit):
+        return metadata_changed or not same(*observations)
+    except (ValueError, RecursionError):
         return False
 
 
@@ -404,9 +431,12 @@ def output_fields_conflict(changed, outputs):
         return False
     if type(changed) is not bool:
         return True
+    snapshots = [mapping(outputs[side]).get("snapshot") for side in SIDES]
+    if not all(isinstance(snapshot, dict) for snapshot in snapshots):
+        return False
     try:
-        before, after = (snapshot_data(mapping(outputs[side]).get("snapshot")) for side in SIDES)
-        return before is not None and after is not None and changed != (not same(before, after))
+        before, after = (snapshot_data(snapshot, complete=True) for snapshot in snapshots)
+        return before is None or after is None or changed != (not same(before, after))
     except PreviewLimit:
         # A claimed output result cannot be verified within the import budget.
         return None
