@@ -385,14 +385,16 @@ def has_exit_evidence(difference):
     if kind != "aligned_exit" or len(events) != 2 or identity(events[0]) != identity(events[1]):
         return False
     before, after = events
-    if "unsupported" in before["payload"] or "unsupported" in after["payload"]:
+    payloads = (before["payload"], after["payload"])
+    if any("unsupported" in payload or
+           not (isinstance(payload.get("exception"), str) or isinstance(payload.get("snapshot"), dict))
+           for payload in payloads):
         return False
+    if before["line"] != after["line"] or before["kind"] != after["kind"]:
+        return True
     try:
-        old = observation_fields(before["payload"])
-        new = observation_fields(after["payload"])
-        return old is not None and new is not None and (
-            before["line"] != after["line"] or before["kind"] != after["kind"] or not same(old, new)
-        )
+        old, new = (observation_fields(payload) for payload in payloads)
+        return old is not None and new is not None and not same(old, new)
     except (ValueError, RecursionError, PreviewLimit):
         return False
 
@@ -406,7 +408,8 @@ def output_fields_conflict(changed, outputs):
         before, after = (snapshot_data(mapping(outputs[side]).get("snapshot")) for side in SIDES)
         return before is not None and after is not None and changed != (not same(before, after))
     except PreviewLimit:
-        return False
+        # A claimed output result cannot be verified within the import budget.
+        return None
     except (ValueError, RecursionError):
         return True
 
@@ -420,7 +423,9 @@ def render_report(report):
     failures, diagnostics = issues_sections(report, environments)
     changed = report.get("output_changed")
     outputs = {side: run(environments[side], "plain").get("output") for side in SIDES}
-    output_conflict = output_fields_conflict(changed, outputs)
+    output_check = output_fields_conflict(changed, outputs)
+    output_conflict = output_check is True
+    output_unverified = output_check is None
     difference = report.get("first_exit_difference")
     has_difference = has_exit_evidence(difference)
     has_failed_parity = any(environment.get("parity") is False for environment in environments.values())
@@ -432,8 +437,9 @@ def render_report(report):
         "error" in run(environment, mode)
         for environment in environments.values() for mode in ("plain", "traced")
     )
-    incomplete_unchanged = status == "unchanged" and (
-        changed is not False or "first_exit_difference" not in report
+    incomplete_details = (
+        (status == "unchanged" and (changed is not False or "first_exit_difference" not in report))
+        or (status in ("unchanged", "changed") and output_unverified and not has_difference)
     )
     output_inconsistent = (
         output_conflict or has_worker_error or (status == "unchanged" and changed is True)
@@ -457,11 +463,13 @@ def render_report(report):
     if inconsistent:
         description = "The imported report contains conflicting comparison fields."
         notice = '<p class="notice" role="alert"><strong>Inconsistent report.</strong> Verify the source JSON before relying on this outcome.</p>'
-    elif incomplete_unchanged:
-        description = "The source lists this comparison as unchanged. Comparison details are incomplete."
-    if inconsistent or incomplete_unchanged or "first_exit_difference" not in report:
+    elif incomplete_details:
+        description = f"The source lists this comparison as {status}. Comparison details are incomplete."
+    if inconsistent or incomplete_details or "first_exit_difference" not in report:
         exit_status = "incomplete"
-    if output_inconsistent:
+    if output_unverified:
+        output_text = "Output comparison unavailable within the preview budget."
+    elif output_inconsistent:
         output_text = "Output comparison unavailable."
     elif changed is True:
         output_text = "Captured workload output differed."
