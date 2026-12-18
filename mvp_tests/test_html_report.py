@@ -290,6 +290,27 @@ class ReportCommandTests(unittest.TestCase):
                 self.assertIn("No comparable exit difference is available", document.text)
                 self.assertNotIn("First difference among comparable exits", document.text)
 
+    def test_exit_evidence_requires_observations_and_a_comparable_trace(self):
+        event = exit_event({"snapshot": snapshot(1)})
+        difference = {"kind": "aligned_exit", "index": 1, "before": event, "after": event}
+        for fields in (
+            {"first_exit_difference": {"kind": "aligned_exit"}},
+            {"first_exit_difference": {"kind": "sequence", "index": 1, "before": None, "after": None}},
+            {"environments": {"before": {"parity": False}}},
+            {"environments": {"before": {"runs": {"traced": {"trace": {"issues": ["event limit reached"]}}}}}},
+        ):
+            with self.subTest(fields=fields):
+                self.source.write_text(json.dumps({
+                    "schema_version": 1, "status": "incomplete", "output_changed": False,
+                    "first_exit_difference": difference, **fields,
+                }))
+                outcome = self.convert()
+                self.assertEqual(outcome.returncode, 0, outcome.stderr)
+                document = Document(self.destination.read_text())
+                self.assertIn("Inconsistent report", document.text)
+                self.assertIn("No comparable exit difference is available", document.text)
+                self.assertIn("Captured workload output matched", document.text)
+
     def test_partial_unchanged_report_does_not_infer_exit_equality(self):
         for fields in ({}, {"output_changed": None, "first_exit_difference": None}):
             with self.subTest(fields=fields):
