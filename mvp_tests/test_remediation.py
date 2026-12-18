@@ -127,6 +127,20 @@ class RemediationTests(unittest.TestCase):
         self.assertIn("unsupported", observed(ApplicationValue()))
         self.assertEqual(calls, [])
 
+    def test_unsupported_class_name_can_be_a_string_subclass(self):
+        class Label(str):
+            def __getitem__(self, index):
+                return self
+
+            def isascii(self):
+                raise AssertionError("unexpected application string inspection")
+
+        class ApplicationValue:
+            pass
+
+        ApplicationValue.__name__ = Label("ApplicationValue")
+        self.assertIn("unsupported", observed(ApplicationValue()))
+
     def test_plain_and_traced_paths_leave_unsupported_values_alone(self):
         process, report = self.compare(
             """\

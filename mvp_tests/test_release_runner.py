@@ -29,9 +29,9 @@ class ReleaseRunnerTests(unittest.TestCase):
         script.write_text(f"#!/bin/bash\nset -eu\n{body}\n", encoding="utf-8")
         script.chmod(0o700)
 
-    def run_release(self):
+    def run_release(self, runner=RUNNER):
         return subprocess.run(
-            ["bash", str(RUNNER), str(self.artifacts)],
+            ["bash", str(runner), str(self.artifacts)],
             capture_output=True,
             text=True,
             env=self.env,
@@ -86,6 +86,17 @@ exec {real_git} "$@"''')
         self.assertIn("requires a clean source checkout", result.stderr)
         self.assertEqual(list(self.artifacts.iterdir()), [])
 
+
+    def test_git_status_error_stops_release_verification(self):
+        real_git = shlex.quote(shutil.which("git"))
+        self.stub("git", f'[[ $1 == status ]] && exit 128\nexec {real_git} "$@"')
+        self.stub("uv", '[[ $1 == --version ]] && exit 0; exit 45')
+
+        result = self.run_release()
+
+        self.assertNotEqual(result.returncode, 45, result.stdout + result.stderr)
+        self.assertEqual(list(self.artifacts.iterdir()), [])
+        self.assertEqual(result.returncode, 128, result.stdout + result.stderr)
 
     def test_build_uses_a_fresh_export_of_the_recorded_commit(self):
         self.stub("uv", """
