@@ -70,9 +70,16 @@ def verify_geopandas_control(report, case):
     assert difference is not None and difference["kind"] == "sequence", case
     index = difference["index"]
     assert type(index) is int and index >= 0, case
+    identities = {}
     for side, environment in report["environments"].items():
         events = environment["runs"]["traced"]["trace"]["events"]
         assert difference[side] == (events[index] if index < len(events) else None), (case, side)
+        identities[side] = [
+            (event["file"], event["function"], event["definition_line"], event["caller"])
+            for event in events[:index + 1]
+        ]
+    assert identities["before"][:index] == identities["after"][:index], case
+    assert identities["before"] != identities["after"], (case, "missing sequence difference")
 
 
 def verify_geopandas_failure(failure):

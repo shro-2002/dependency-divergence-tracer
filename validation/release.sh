@@ -29,7 +29,11 @@ export SOURCE_DATE_EPOCH
 SOURCE_DATE_EPOCH=$(git show -s --format=%ct "$C1_SOURCE_REVISION")
 printf 'Revision %s\n' "$C1_SOURCE_REVISION"
 uv --version
-uv --no-config build --require-hashes --build-constraints validation/build.txt --python "$python_version" --wheel --out-dir "$reports/wheel"
+# Export the recorded revision so ignored build output cannot enter the wheel.
+mkdir "$scratch/source"
+git archive "$C1_SOURCE_REVISION" | tar -xf - -C "$scratch/source"
+uv --no-config build --require-hashes --build-constraints validation/build.txt --python "$python_version" \
+    --wheel --out-dir "$reports/wheel" "$scratch/source"
 wheels=("$reports"/wheel/*.whl)
 [[ ${#wheels[@]} == 1 ]]
 wheel=${wheels[0]}

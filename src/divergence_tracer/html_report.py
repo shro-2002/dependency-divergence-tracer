@@ -359,8 +359,17 @@ def render_report(report):
     difference = report.get("first_exit_difference")
     has_difference = mapping(difference).get("kind") in ("aligned_exit", "sequence")
     has_failed_parity = any(environment.get("parity") is False for environment in environments.values())
+    has_worker_error = any(
+        "error" in run(environment, mode)
+        for environment in environments.values() for mode in ("plain", "traced")
+    )
+    incomplete_unchanged = status == "unchanged" and (
+        changed is not False or "first_exit_difference" not in report
+    )
     inconsistent = (
-        (status == "unchanged" and (changed is True or has_difference))
+        (difference is not None and not has_difference)
+        or (status != "failed" and has_worker_error)
+        or (status == "unchanged" and (changed is True or has_difference))
         or (status == "changed" and changed is False and "first_exit_difference" in report and difference is None)
         or (status == "failed" and (type(changed) is bool or has_difference))
         or (status in ("changed", "unchanged") and has_failed_parity)
@@ -370,9 +379,9 @@ def render_report(report):
     if inconsistent:
         description = "The imported report contains conflicting comparison fields."
         notice = '<p class="notice" role="alert"><strong>Inconsistent report.</strong> Verify the source JSON before relying on this outcome.</p>'
-    elif status == "unchanged" and (changed is not False or "first_exit_difference" not in report):
+    elif incomplete_unchanged:
         description = "The source lists this comparison as unchanged. Comparison details are incomplete."
-    if inconsistent or "first_exit_difference" not in report:
+    if inconsistent or incomplete_unchanged or "first_exit_difference" not in report:
         exit_status = "incomplete"
     if changed is True:
         output_text = "Captured workload output differed."

@@ -7,7 +7,18 @@ This candidate replaces the proposed 0.1.1 build. The final patch version remain
 - Inspect unsupported object types without invoking their metadata hooks. Unsupported values produce incomplete capture. Running Python code still requires a trusted workload and trusted environments.
 - Flag contradictory imported reports, verify expected GeoPandas trace evidence and pin patched build and validation wheels.
 
-Install the candidate wheel after checking its SHA-256. To rebuild from its exact clean checkout, use CPython 3.12.13 and the uv pin in `.github/uv.txt`, then run `bash validation/release.sh NEW_ARTIFACT_DIRECTORY`. The runner derives the build epoch from the commit and records the wheel checksum and build metadata.
+## Install or rebuild the wheel
+
+From the directory containing the candidate wheel and checksum, run these commands.
+
+```sh
+shasum -a 256 -c SHA256SUMS
+uv venv --python 3.12.13 .venv-tracer
+uv pip install --python .venv-tracer/bin/python --no-deps dependency_divergence_tracer-0.1.1rc3-py3-none-any.whl
+.venv-tracer/bin/divergence-tracer --help
+```
+
+To rebuild from its exact clean checkout, use CPython 3.12.13 and the uv pin in `.github/uv.txt`, then run `bash validation/release.sh NEW_ARTIFACT_DIRECTORY`. The runner derives the build epoch from the commit and records the wheel checksum and build metadata.
 
 ## Historical releases
 
@@ -17,7 +28,7 @@ Proposed release of the CPython 3.12 CLI. Changes since the earlier candidate in
 
 The hosted example observed a NumPy precision change after both ordinary test suites passed. The [example](examples/dependency-upgrade/README.md) shows the changed and unchanged reports and the gate's behavior. The [CLI guide](README.md) covers supported values, capture limits and conditions that produce incomplete reports. The tool is intended for bounded verification of trusted synchronous workloads.
 
-## Install or rebuild the wheel
+## Install or rebuild the historical 0.1.1 wheel
 
 Obtain the proposed wheel and its accompanying `SHA256SUMS` and `BUILD.txt` from the release owner. From the artifact directory, verify before installing.
 

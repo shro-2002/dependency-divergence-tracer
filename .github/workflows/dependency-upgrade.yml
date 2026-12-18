@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   dependency-upgrade:
+    name: ${{ github.ref_name == 'dependency-upgrade/verify-control' && 'same-version-control' || 'dependency-upgrade' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
