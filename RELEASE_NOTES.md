@@ -1,4 +1,17 @@
-# 0.1.1
+# 0.1.1rc3
+
+This candidate replaces the proposed 0.1.1 build. The final patch version remains 0.1.1 after approval.
+
+- Preserve supported Unicode code points and dictionary keys. Capture reports surrogate-bearing text as incomplete and rejects duplicate JSON names in worker results.
+- Distinguish NumPy scalar classes with the optional schema v1 `scalar_class` field. Older reports remain readable. Compare exit codes are unchanged.
+- Inspect unsupported object types without invoking their metadata hooks. Unsupported values produce incomplete capture. Running Python code still requires a trusted workload and trusted environments.
+- Flag contradictory imported reports, verify expected GeoPandas trace evidence and pin patched build and validation wheels.
+
+Install the candidate wheel after checking its SHA-256. To rebuild from its exact clean checkout, use CPython 3.12.13 and the uv pin in `.github/uv.txt`, then run `bash validation/release.sh NEW_ARTIFACT_DIRECTORY`. The runner derives the build epoch from the commit and records the wheel checksum and build metadata.
+
+## Historical releases
+
+### 0.1.1 proposed
 
 Proposed release of the CPython 3.12 CLI. Changes since the earlier candidate include the reviewed offline HTML report, lower capture overhead on supported values, and a developer guide with a hosted dependency-upgrade example. Schema v1 and the four comparison exit codes remain the report contract.
 

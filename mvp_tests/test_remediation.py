@@ -16,7 +16,9 @@ class RemediationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)
             (root / "workload.py").write_text(source, encoding="utf-8")
-            return run_cli(root, "workload:run", root / "comparison.json", before, after)
+            result = run_cli(root, "workload:run", root / "comparison.json", before, after)
+            self.assertFalse((root / "observer-calls.txt").exists())
+            return result
 
     def test_surrogate_values_and_keys_are_incomplete_on_the_wire(self):
         for expression in (
@@ -87,6 +89,18 @@ class RemediationTests(unittest.TestCase):
                 self.assertEqual([value["data"] for value in snapshots], [[42], [42]])
                 self.assertEqual(snapshots[0]["dtype"], snapshots[1]["dtype"])
                 self.assertEqual(snapshots[0]["scalar_class"] != snapshots[1]["scalar_class"], bool(status))
+
+    def test_numpy_boolean_alias_remains_equal_across_versions(self):
+        process, report = self.compare("import numpy as np\ndef run(): return np.bool_(True)")
+        self.assertEqual(process.returncode, 0, process.stdout)
+        self.assertIs(report["output_changed"], False)
+
+    def test_numpy_dtype_metadata_is_unsupported(self):
+        process, report = self.compare(
+            'import numpy as np\ndef run(): return np.array([42], dtype=np.dtype("i8", metadata={"unit": "m"}))'
+        )
+        self.assertEqual(process.returncode, 3, process.stdout)
+        self.assertIsNone(report["output_changed"])
 
     def test_python_and_numpy_scalars_remain_distinct(self):
         for expression in ("42", "np.int32(42)", "np.int64(43)"):

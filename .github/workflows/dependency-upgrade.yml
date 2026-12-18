@@ -31,13 +31,18 @@ jobs:
           mkdir -p "$DEMO_DIR/app" "$DEMO_DIR/tests"
           cp -r consumer fixtures.py examples/dependency-upgrade/{pyproject.toml,checks.py} "$DEMO_DIR/app/"
           cp test_consumer.py "$DEMO_DIR/tests/"
-          python -m pip install --only-binary :all: uv==0.11.21
+          python -m pip install --require-hashes --only-binary :all: -r .github/uv.txt
           for side in before after; do
             uv --no-config venv --python "$(command -v python)" "$DEMO_DIR/$side"
             python_app="$DEMO_DIR/$side/bin/python"
-            uv --no-config pip install --python "$python_app" --only-binary :all: \
-              -r "examples/dependency-upgrade/$side.txt"
-            uv --no-config pip install --python "$python_app" --no-deps --editable "$DEMO_DIR/app"
+            requirements=$side
+            if [[ "$side" == after && "$GITHUB_REF_NAME" == dependency-upgrade/verify-control ]]; then
+              requirements=before
+            fi
+            uv --no-config pip install --python "$python_app" --require-hashes --only-binary :all: \
+              -r "examples/dependency-upgrade/$requirements.txt"
+            uv --no-config pip install --python "$python_app" --build-constraints validation/build.txt \
+              --no-deps --editable "$DEMO_DIR/app"
             # Run outside the app tree so ordinary tests import the installed application.
             (cd "$DEMO_DIR" && "$python_app" -m unittest discover -s tests -v)
           done
@@ -46,7 +51,9 @@ jobs:
         run: |
           uv --no-config venv --python "$(command -v python)" "$DEMO_DIR/tool"
           # In a consumer repository, install an independently verified tracer wheel here.
-          uv --no-config pip install --python "$DEMO_DIR/tool/bin/python" --no-deps .
+          uv --no-config build --require-hashes --build-constraints validation/build.txt \
+            --wheel --out-dir "$DEMO_DIR/wheel"
+          uv --no-config pip install --python "$DEMO_DIR/tool/bin/python" --no-deps "$DEMO_DIR"/wheel/*.whl
       - name: Compare and render the report
         id: compare
         shell: bash

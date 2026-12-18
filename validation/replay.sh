@@ -25,7 +25,7 @@ git rev-parse HEAD
 uv --version
 uv --no-config venv --python "$python_version" "$scratch/tool"
 if [ -z "$wheel" ]; then
-    uv --no-config build --python "$python_version" --wheel --out-dir "$scratch/dist"
+    uv --no-config build --require-hashes --build-constraints validation/build.txt --python "$python_version" --wheel --out-dir "$scratch/dist"
     set -- "$scratch"/dist/*.whl
     wheel=$1
 fi
@@ -40,7 +40,7 @@ for family in pandas geopandas; do
         if [[ $family == geopandas ]]; then
             requirements+=(-r validation/geopandas/common.txt)
         fi
-        uv --no-config pip install --python "$environment/bin/python" --only-binary :all: "${requirements[@]}"
+        uv --no-config pip install --python "$environment/bin/python" --require-hashes --only-binary :all: "${requirements[@]}"
         uv --no-config pip check --python "$environment/bin/python"
         uv --no-config pip freeze --python "$environment/bin/python" > "$reports/$family-$side-pins.txt"
     done

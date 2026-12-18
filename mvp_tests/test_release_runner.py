@@ -1,6 +1,8 @@
 """Check release-runner preconditions without building or installing dependencies."""
 
 import os
+import shlex
+import shutil
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -56,6 +58,8 @@ exec /bin/mkdir "$@"
 
     def test_unsets_python_optimization_before_tools_run(self):
         self.env["PYTHONOPTIMIZE"] = "1"
+        real_git = shlex.quote(shutil.which("git"))
+        self.stub("git", f'[[ $1 == status ]] && exit 0\nexec {real_git} "$@"')
         self.stub("uv", """
 printf 'PYTHONOPTIMIZE=%s\n' "${PYTHONOPTIMIZE-unset}"
 exit 45
@@ -65,3 +69,19 @@ exit 45
 
         self.assertEqual(result.returncode, 45, result.stdout + result.stderr)
         self.assertIn("PYTHONOPTIMIZE=unset", result.stdout)
+
+
+    def test_dirty_source_is_rejected_before_building(self):
+        real_git = shlex.quote(shutil.which("git"))
+        self.stub("git", f'''if [[ $1 == status ]]; then
+    echo " M pyproject.toml"
+    exit 0
+fi
+exec {real_git} "$@"''')
+        self.stub("uv", 'echo "unexpected uv invocation"; exit 45')
+
+        result = self.run_release()
+
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("requires a clean source checkout", result.stderr)
+        self.assertEqual(list(self.artifacts.iterdir()), [])

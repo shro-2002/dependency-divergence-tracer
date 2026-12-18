@@ -263,6 +263,24 @@ class ReportCommandTests(unittest.TestCase):
                 self.assertEqual(self.destination.read_bytes(), html)
                 self.assertEqual(self.source.read_bytes(), current)
 
+    def test_imported_contradiction_gets_a_warning(self):
+        self.source.write_text('{"schema_version":1,"status":"unchanged","output_changed":true}')
+        outcome = self.convert()
+        self.assertEqual(outcome.returncode, 0, outcome.stderr)
+        document = Document(self.destination.read_text())
+        self.assertIn(("p", {"class": "notice", "role": "alert"}), document.elements)
+        self.assertIn("Inconsistent report", document.text)
+        self.assertNotIn("Supported output and recorded application exits matched", document.text)
+        self.assertNotIn("Recorded application exits matched", document.text)
+
+    def test_partial_unchanged_report_does_not_infer_exit_equality(self):
+        self.source.write_text('{"schema_version":1,"status":"unchanged"}')
+        outcome = self.convert()
+        self.assertEqual(outcome.returncode, 0, outcome.stderr)
+        document = Document(self.destination.read_text())
+        self.assertIn("Output comparison unavailable", document.text)
+        self.assertNotIn("Recorded application exits matched", document.text)
+
     def test_invalid_input_and_conflicting_paths_preserve_files(self):
         self.destination.write_text("existing")
         for raw, detail in (("{broken", "valid comparison JSON"), ("[]", "schema_version 1"),

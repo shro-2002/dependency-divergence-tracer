@@ -46,14 +46,33 @@ def verify_migrations(directory):
 
     for case in ("wkb_with_missing", "wkb_without_missing", "reported_hex_control"):
         report = read(directory / f"geopandas-{case}.json")
-        assert report["status"] == "incomplete" and report["output_changed"] is False, case
-        assert_parity(report)
-        expected = ({"type": "tuple", "items": [{"type": "bool", "value": False}]}
-                    if case == "reported_hex_control" else {"type": "none"})
-        for environment in report["environments"].values():
-            assert environment["runs"]["plain"]["output"]["snapshot"] == expected, case
+        verify_geopandas_control(report, case)
 
     verify_geopandas_failure(read(directory / "geopandas-reported_hex_with_missing.json"))
+
+
+def verify_geopandas_control(report, case):
+    assert report["status"] == "incomplete" and report["output_changed"] is False, case
+    assert set(report["environments"]) == {"before", "after"}, case
+    assert_parity(report)
+    expected = ({"type": "tuple", "items": [{"type": "bool", "value": False}]}
+                if case == "reported_hex_control" else {"type": "none"})
+    for side, environment in report["environments"].items():
+        runs = environment["runs"]
+        assert runs["plain"]["output"]["snapshot"] == expected, (case, side)
+        trace = runs["traced"]["trace"]
+        assert trace["events"] and not trace["issues"], (case, side, "missing or degraded trace")
+        assert any(
+            event["payload"].get("unsupported") == "unsupported value type GeoSeries"
+            for event in trace["events"]
+        ), (case, side, "expected a scoped GeoSeries return")
+    difference = report["first_exit_difference"]
+    assert difference is not None and difference["kind"] == "sequence", case
+    index = difference["index"]
+    assert type(index) is int and index >= 0, case
+    for side, environment in report["environments"].items():
+        events = environment["runs"]["traced"]["trace"]["events"]
+        assert difference[side] == (events[index] if index < len(events) else None), (case, side)
 
 
 def verify_geopandas_failure(failure):

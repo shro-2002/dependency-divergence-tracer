@@ -2,7 +2,7 @@ name: Linux wheel validation
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
   pull_request:
   workflow_dispatch:
 
@@ -28,10 +28,23 @@ jobs:
           mkdir -p "$C1_ARTIFACT_ROOT"
           {
             python --version
-            python -m pip install --only-binary :all: uv==0.11.21
+            python -m pip install --require-hashes --only-binary :all: -r .github/uv.txt
             uv --version
             ./validation/release.sh "$C1_ARTIFACT_ROOT/results"
           } 2>&1 | tee "$C1_ARTIFACT_ROOT/verification.log"
+      - name: Summarize performance screens
+        if: always()
+        env:
+          ENVELOPE: ${{ runner.temp }}/wheel-verification/results/performance-envelope.json
+        run: |
+          if [[ ! -s "$ENVELOPE" ]]; then
+            echo "Performance screens did not complete." >> "$GITHUB_STEP_SUMMARY"
+          else
+            jq -r '"Timing screen passed \(.timing_screen_passed)\n\nResource gate passed \(.resource_gate_passed)"'               "$ENVELOPE" >> "$GITHUB_STEP_SUMMARY"
+            if ! jq -e '.timing_screen_passed' "$ENVELOPE" > /dev/null; then
+              echo "::warning::Timing screen missed. Retain the result and record its disposition before release."
+            fi
+          fi
       - name: Retain wheel, reports, benchmark samples and verification log
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

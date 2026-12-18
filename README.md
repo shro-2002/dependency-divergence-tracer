@@ -4,23 +4,23 @@ Compare a deterministic Python workload before and after a dependency upgrade. T
 
 ## Quickstart
 
-From a checkout, install [uv](https://docs.astral.sh/uv/getting-started/installation/) and create three CPython 3.12.13 environments. The first hosts the tracer and the other two host the same example application with different NumPy pins.
+From a checkout, install [uv 0.13.4 or later](https://docs.astral.sh/uv/getting-started/installation/) and create three CPython 3.12.13 environments. The first hosts the tracer and the other two host the same example application with different NumPy pins.
 
 ```sh
 uv venv --python 3.12.13 .venv-tracer
-uv pip install --python .venv-tracer/bin/python .
+uv pip install --python .venv-tracer/bin/python --build-constraints validation/build.txt .
 uv venv --python 3.12.13 .venv-before
-uv pip install --python .venv-before/bin/python 'numpy==1.26.4'
+uv pip install --python .venv-before/bin/python --require-hashes -r examples/dependency-upgrade/before.txt
 uv venv --python 3.12.13 .venv-after
-uv pip install --python .venv-after/bin/python 'numpy==2.0.2'
+uv pip install --python .venv-after/bin/python --require-hashes -r examples/dependency-upgrade/after.txt
 
 demo=$(mktemp -d)
 cp -r consumer fixtures.py examples/dependency-upgrade/checks.py "$demo/"
-status=0
+compare_exit=0
 .venv-tracer/bin/divergence-tracer compare \
   --before .venv-before/bin/python --after .venv-after/bin/python \
-  --app-root "$demo" --workload checks:meter_reading --json "$demo/comparison.json" || status=$?
-printf 'Comparison exit: %s\n' "$status"
+  --app-root "$demo" --workload checks:meter_reading --json "$demo/comparison.json" || compare_exit=$?
+printf 'Comparison exit: %s\n' "$compare_exit"
 .venv-tracer/bin/divergence-tracer report --json "$demo/comparison.json" --html "$demo/comparison.html"
 printf 'Open %s/comparison.html in a browser\n' "$demo"
 ```
@@ -42,7 +42,7 @@ Install the baseline and upgraded dependencies using your application's normal e
 
 For example, `checks/upgrade.py` could call an application reader with a fixed string and return the parsed fields as a dictionary. Keep external state stable and make the workload safe to repeat. The CLI runs it up to four times in fresh processes, once with monitoring disabled and once enabled per environment. It checks exact equality of each pair of supported workload outputs. Files, database writes, timing, stdout and other side effects are outside that parity check. Worker stdout and stderr are discarded.
 
-**Use trusted workload code and trusted Python environments only.** The workers execute with your permissions, inherit the ordinary process environment, and can access your files and network. Subprocesses provide independent interpreter state and do not constitute a security sandbox. Reports can contain sensitive return values. Return only fields suitable for the report.
+**Use trusted workload code and trusted Python environments only.** The workers execute with your permissions, inherit the ordinary process environment, and can access your files and network. Subprocesses provide independent interpreter state and do not constitute a security sandbox. Reports can contain sensitive values from both the top-level result and intermediate returns throughout the scoped call tree. Use synthetic or sanitized inputs throughout that tree, keep sensitive runs local, and inspect JSON and HTML before sharing either file.
 
 ## Read the results
 
@@ -55,7 +55,7 @@ For example, `checks/upgrade.py` could call an application reader with a fixed s
 
 The CLI reports file, line, qualified function name and exit outcome when available. `--json` writes a report with `schema_version: 1`, `status`, `output_changed`, `first_exit_difference`, per-environment runs and parity, and diagnostic entries. Unavailable comparisons use `null`. An `aligned_exit` pairs the same exit identity. A `sequence` difference shows the two observations at the point where pairing stopped, with `null` for a missing side. Treat these positions as a starting point for inspection. CI can use the exit code directly. Validation failures from argument parsing occur before a report can be written.
 
-Workload results and return payloads support exact built-in `None`, booleans, integers, finite floats, strings, lists, tuples and dictionaries with string keys. Optional NumPy support covers bounded, exact `ndarray` and supported scalar types with boolean, integer or finite real-float dtypes up to eight bytes. NumPy JSON payloads contain dtype, shape and C-order flattened data. Comparisons are exact, including type and floating-point sign of zero. A caught exception unwinding through a scoped function records its qualified type. An exception escaping the workload is an execution failure. The tracer captures return values and exception types without recording arguments, local variables, exception messages or process output.
+Workload results and return payloads support exact built-in `None`, booleans, integers, finite floats, strings, lists, tuples and dictionaries with string keys. Optional NumPy support covers bounded, exact `ndarray` and supported scalar types with boolean, integer or finite real-float dtypes up to eight bytes. NumPy JSON payloads contain dtype, shape and C-order flattened data. New scalar payloads also record `scalar_class` in schema v1. Older reports still render with the fields they recorded. Comparisons preserve the recorded types, Unicode code points and floating-point sign of zero. Strings and dictionary keys containing surrogate code points, and NumPy dtypes with custom metadata, produce incomplete capture. A caught exception unwinding through a scoped function records its qualified type. An exception escaping the workload is an execution failure. The tracer captures return values and exception types without recording arguments, local variables, exception messages or process output.
 
 Each snapshot is limited to 256 nodes, nesting depth 8, 1,024 total string characters, 256 bits per integer and 16 KiB of JSON. Each trace has a 2 MiB event budget plus a default 2,048-exit limit (`--max-events`). Worker timeout defaults to 30 seconds per process (`--timeout`). These limits govern tracer capture and direct workers. The workload manages its own memory, side effects and child processes.
 

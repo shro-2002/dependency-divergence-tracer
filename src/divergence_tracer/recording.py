@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 
-from .values import exception_type, observed
+from .values import contains_surrogate, exception_type, observed
 
 MAX_TRACE_BYTES = 2 * 1024 * 1024
 MAX_LOCATION_TEXT = 1024
@@ -72,6 +72,11 @@ def capture(scope, max_events):
                 location_text += len(caller_site[0]) + len(caller_site[1])
             if location_text > MAX_LOCATION_TEXT:
                 stop("exit location exceeds capture limit")
+                return
+            if (contains_surrogate(path) or contains_surrogate(code.co_qualname)
+                    or (caller_site is not None and
+                        (contains_surrogate(caller_site[0]) or contains_surrogate(caller_site[1])))):
+                stop("exit location contains a surrogate code point")
                 return
             event = {
                 "file": path, "line": line, "function": code.co_qualname,

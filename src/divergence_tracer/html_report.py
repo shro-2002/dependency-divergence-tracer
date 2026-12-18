@@ -171,6 +171,9 @@ def snapshot_data(value):
                 if dtype_text < 0:
                     raise PreviewLimit
                 result["dtype"] = value["dtype"]
+            scalar_class = value.get("scalar_class")
+            if kind == "numpy_scalar" and isinstance(scalar_class, str) and len(scalar_class) <= 16:
+                result["scalar_class"] = scalar_class
             for key, limit in (("shape", MAX_DEPTH), ("data", nodes)):
                 items = value.get(key)
                 if isinstance(items, list):
@@ -205,6 +208,8 @@ def prepare_payload(value):
     if not snapshot or "type" not in snapshot:
         return '<p class="meta">No captured value available.</p>', None
     metadata = field("Type", code(snapshot["type"]))
+    if "scalar_class" in snapshot:
+        metadata += field("Scalar class", code(snapshot["scalar_class"]))
     if "dtype" in snapshot:
         metadata += field("Dtype", code(snapshot["dtype"]))
     if "shape" in snapshot:
@@ -351,6 +356,24 @@ def render_report(report):
     environments = {side: mapping(entries.get(side)) for side in SIDES}
     failures, diagnostics = issues_sections(report, environments)
     changed = report.get("output_changed")
+    difference = report.get("first_exit_difference")
+    has_difference = mapping(difference).get("kind") in ("aligned_exit", "sequence")
+    has_failed_parity = any(environment.get("parity") is False for environment in environments.values())
+    inconsistent = (
+        (status == "unchanged" and (changed is True or has_difference))
+        or (status == "changed" and changed is False and "first_exit_difference" in report and difference is None)
+        or (status == "failed" and (type(changed) is bool or has_difference))
+        or (status in ("changed", "unchanged") and has_failed_parity)
+    )
+    notice = ""
+    exit_status = status
+    if inconsistent:
+        description = "The imported report contains conflicting comparison fields."
+        notice = '<p class="notice" role="alert"><strong>Inconsistent report.</strong> Verify the source JSON before relying on this outcome.</p>'
+    elif status == "unchanged" and (changed is not False or "first_exit_difference" not in report):
+        description = "The source lists this comparison as unchanged. Comparison details are incomplete."
+    if inconsistent or "first_exit_difference" not in report:
+        exit_status = "incomplete"
     if changed is True:
         output_text = "Captured workload output differed."
     elif changed is False:
@@ -360,7 +383,7 @@ def render_report(report):
     payloads = paired_payloads({side: run(environments[side], "plain").get("output") for side in SIDES})
     values = grid(card(side, payloads[side]) for side in SIDES)
     metadata = grid(card(side, environment_info(environments[side])) for side in SIDES)
-    exits = observed_exit(report.get("first_exit_difference"), status)
+    exits = observed_exit(difference, exit_status)
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -378,7 +401,7 @@ def render_report(report):
 <p>Workload {code(report.get('workload'))}</p>
 <p class="status {status}">{title}</p>
 <p>{description}</p>
-<p class="notice"><strong>Sensitive data.</strong> Captured values and diagnostic paths may be sensitive. Review before sharing.</p>
+{notice}<p class="notice"><strong>Sensitive data.</strong> Captured values and diagnostic paths may be sensitive. Review before sharing.</p>
 </header>
 {failures}
 {exits}

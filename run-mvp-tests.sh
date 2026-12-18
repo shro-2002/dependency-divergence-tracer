@@ -30,13 +30,13 @@ uv --no-config venv --python "$python_version" "$scratch/tool"
 uv --no-config venv --python "$python_version" "$scratch/before"
 uv --no-config venv --python "$python_version" "$scratch/after"
 if [ -z "$wheel" ]; then
-    uv --no-config build --python "$python_version" --wheel --out-dir "$scratch/dist"
+    uv --no-config build --require-hashes --build-constraints validation/build.txt --python "$python_version" --wheel --out-dir "$scratch/dist"
     set -- "$scratch"/dist/*.whl
     wheel=$1
 fi
 uv --no-config pip install --python "$scratch/tool/bin/python" --no-deps "$wheel"
-uv --no-config pip install --python "$scratch/before/bin/python" --only-binary :all: numpy==1.26.4
-uv --no-config pip install --python "$scratch/after/bin/python" --only-binary :all: numpy==2.0.2
+uv --no-config pip install --python "$scratch/before/bin/python" --require-hashes --only-binary :all: -r examples/dependency-upgrade/before.txt
+uv --no-config pip install --python "$scratch/after/bin/python" --require-hashes --only-binary :all: -r examples/dependency-upgrade/after.txt
 
 "$scratch/before/bin/python" -m unittest -v test_consumer
 "$scratch/after/bin/python" -m unittest -v test_consumer
