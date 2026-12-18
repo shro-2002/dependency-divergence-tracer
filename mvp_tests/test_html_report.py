@@ -410,6 +410,23 @@ class ReportCommandTests(unittest.TestCase):
         self.assertIn("Inconsistent report", document.text)
         self.assertNotIn("First difference among comparable exits", document.text)
 
+    def test_ambiguous_exception_payloads_cannot_establish_an_exit_difference(self):
+        output = {"snapshot": snapshot(1)}
+        after = exit_event({"exception": "builtins.TypeError"}, kind="raise")
+        for payload in (
+            {"exception": "", "snapshot": snapshot(1)},
+            {"exception": "", "snapshot": snapshot(2)},
+            {"exception": "builtins.IndexError", "snapshot": snapshot(1)},
+            {"snapshot": snapshot(1)},
+        ):
+            with self.subTest(payload=payload):
+                observations = runs(output, output)
+                observations["before"]["traced"]["trace"]["events"] = [exit_event(payload, kind="raise")]
+                observations["after"]["traced"]["trace"]["events"] = [after]
+                document = Document(render_report(compare("checks:run", observations)))
+                self.assertIn("Inconsistent report", document.text)
+                self.assertNotIn("First difference among comparable exits", document.text)
+
     def test_partial_unchanged_report_does_not_infer_exit_equality(self):
         for fields in ({}, {"output_changed": None, "first_exit_difference": None}):
             with self.subTest(fields=fields):
