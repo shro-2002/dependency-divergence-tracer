@@ -37,6 +37,12 @@ def contains_surrogate(text):
 
 
 def snapshot(value):
+    # A standalone built-in integer needs no container traversal. An integer
+    # up to 256 bits and its type tag fit within 128 canonical JSON bytes.
+    if (type(value) is int and MAX_NODES >= 1 and MAX_DEPTH >= 0
+            and MAX_PAYLOAD >= 128 and value.bit_length() <= 256):
+        return {"type": "int", "value": value}
+
     remaining = MAX_NODES
     remaining_text = MAX_TEXT
 
